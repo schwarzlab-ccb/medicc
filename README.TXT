@@ -1,0 +1,14 @@
+#### MEDICC - Minimum Event Distance for Intra-tumour Copy number Comparisons ####
+
+Requirements:
+* Cygwin on Windows
+* OpenFST 1.3.2 (http://www.openfst.org) compiled and in your PATH
+* Phylip (http://evolution.genetics.washington.edu/phylip.html) compiled and in your PATH
+* FST Framework (git clone git@bitbucket.org:rfs/fstframework.git) and in your PYTHONPATH
+
+Installation:
+* Navigate to the "medicc_binaries" subfolder, compile using "make" under Cygwin or Unix
+* Main executable "cnv_infer_tree_multichrom.py" takes two arguments (+options):
+	1) Description file indicating the position of the major and minor CNV sequences
+	2) Output directory
+  For an example see the "examples" subfolder
