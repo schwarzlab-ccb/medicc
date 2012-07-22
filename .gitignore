@@ -1,0 +1,9 @@
+*.pyc
+#ignore thumbnails created by windows
+Thumbs.db
+*~
+*.o
+*.exe
+*.pyproj
+*.d
+
