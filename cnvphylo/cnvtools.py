@@ -867,13 +867,13 @@ class CNVAligner(object):
 								stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows") )
 
         if minimize and project: ## can't minimize if not projecting
-            p.append( Popen(shlex.split("pdtexpand --pdt_parentheses=%s" %  (self.config.pdt_parens_file) + (" --weight=%f" % (detweight) if detweight >=0 else ""), posix=not IS_WINDOWS)
-                            , stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows"))
+            #p.append( Popen(shlex.split("pdtexpand --pdt_parentheses=%s" %  (self.config.pdt_parens_file) + (" --weight=%f" % (detweight) if detweight >=0 else ""), posix=not IS_WINDOWS)
+            #                , stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows"))
             p.append( Popen(shlex.split("fstrmepsilon", posix=not IS_WINDOWS), stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows"))
             p.append( Popen(shlex.split("fstdeterminize", posix=not IS_WINDOWS), stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows"))
 
             if detweight>=0:
-                    self.log.write("detweight=%f..." % detweight)
+                self.log.write("detweight=%f..." % detweight)
             
             p.append( Popen(shlex.split("fstminimize", posix=not IS_WINDOWS), stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows") )
 

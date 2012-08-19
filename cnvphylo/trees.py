@@ -206,15 +206,20 @@ class FitchMargoliash(object):
             tmpTaxaNames = [["t%d" % i for i in range(0, len(self.taxa[j]))] for  j in range(0, len(self.taxa))]
         else:
             tmpTaxaNames = ["t%d" % i for i in range(0, len(self.taxa))]
+
         fdTempDistanceFile = tempfile.NamedTemporaryFile(delete=False)
         fdTempDistanceFile.writelines( biotools.to_phylip_format(self.distmat, tmpTaxaNames, sort=True) )
         fdTempDistanceFile.close()
+
+        self.log.writeln("Temp distance file: %s" % fdTempDistanceFile.name)
 
         ## change working dir to temp directory
         tempDir = os.path.dirname(fdTempDistanceFile.name)
         os.chdir(tempDir)
 
-        ## make sure all outfile/outtrees are gone from dir
+        ## make sure all infile/outfile/outtrees are gone from dir
+        if os.path.exists("./infile"):
+            os.unlink("./infile")
         if os.path.exists("./outfile"):
             os.unlink("./outfile")
         if os.path.exists("./outtree"):
@@ -253,21 +258,24 @@ class FitchMargoliash(object):
             self.log.writeln("done!")
 
         ## now read the tree
+        self.log.writeln("Temp tree file: %s/outtree" % os.getcwd())
         parsedTrees = Bio.Phylo.parse("outtree", format = "newick")
         self.tree = list()
         for (indT, T) in enumerate(parsedTrees):
+            
             ## correct the structure such that the root is a clade with three subclades
-            is_nonterminal = [not c.is_terminal() for c in T.root]
-            if len(T.root) == 2:
-                which_nonterminal = [i for i in range(0,len(is_nonterminal)) if is_nonterminal[i]]
-                if (len(which_nonterminal)==0):
-                    raise TreesError("Phylip tree only had two taxa!")
-                elif (len(which_nonterminal)>1):
-                    raise TreesError("Phylip tree had invalid structure, please inspect tree file.")
-                else: ## exactly one non-terminal and one terminal
-                    theclade = T.root.clades.pop(which_nonterminal[0])
-                    T.root.clades += theclade.clades
-                    del(theclade)
+            #is_nonterminal = [not c.is_terminal() for c in T.root]
+            #if len(T.root) == 2:
+            #    which_nonterminal = [i for i in range(0,len(is_nonterminal)) if is_nonterminal[i]]
+            #    if (len(which_nonterminal)==0):
+            #        raise TreesError("Phylip tree only had two taxa!")
+            #    elif (len(which_nonterminal)>1):
+            #        msg = "Phylip tree had invalid structure, please inspect tree file %s/outtree." % os.getcwd()
+            #        raise TreesError(msg)
+            #    else: ## exactly one non-terminal and one terminal
+            #        theclade = T.root.clades.pop(which_nonterminal[0])
+            #        T.root.clades += theclade.clades
+            #        del(theclade)
 
 
             ## and correct the terminal names

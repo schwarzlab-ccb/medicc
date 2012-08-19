@@ -863,6 +863,20 @@ class ModuleDistancesResolveAlleles(object):
         
         return (fd_tmp.name, sd)
 
+    def _find_center_fast_pdt(self, files, candidate=None, search_radius=2):        
+        
+        filtered_sequences = [self.cnvtools.bmass_intersect_quick([extra, s], return_filename=True) for s in files]        
+        
+        intersect = self.cnvtools.bmass_intersect_quick(filtered_sequences, prune_weight=-1)
+        sd = self.cnvtools.bshortestdistance(intersect, reverse=True)[0][1]
+        center = self.cnvtools.bmap( self.cnvtools.bprune(intersect, weight=0), map_type="rmweight" )
+        #center = self.cnvtools.bprune(intersect, weight=0)
+#        center = self.cnvtools.bmap( self.cnvtools.bshortestpath(intersect), map_type="rmweight")
+        with tempfile.NamedTemporaryFile(delete=False) as fd_tmp:
+            fd_tmp.write(center)
+        
+        return (fd_tmp.name, sd)
+
 class ModuleDistancesFromPDT(object):
     """ Computes distances from PDTs directly """
     
