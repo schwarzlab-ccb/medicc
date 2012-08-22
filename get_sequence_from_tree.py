@@ -28,6 +28,8 @@ def main():
                       help="number of sequences to report, defaults to all (-1)")
     parser.add_option("-l", "--no-label", action="store_true", dest="no_label", default=False,
                       help="don't print label")
+    parser.add_option("-s", "--separator", action="store_true", dest="separator", default=False,
+                      help="keep chromosome separator")
     
 
     (options, args) = parser.parse_args()
@@ -47,7 +49,10 @@ def main():
         for seqobj in clade.sequences:
             symb = seqobj.symbol
             id = seqobj.accession.value
-            seq = seqobj.name.replace("X", "")
+            if not options.separator: 
+                seq = seqobj.name.replace("X", "")
+            else:
+                seq = seqobj.name
             do_print = (symb == "A" and options.allele_a) or (symb == "B" and options.allele_b)
             if do_print and (countPrints < options.nseqs or options.nseqs < 0): 
                 if not options.no_label:

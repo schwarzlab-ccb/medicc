@@ -104,6 +104,8 @@ class DualTreeFactory(object):
         ##                  default = False, help = "disable threading altogether")
         parser.add_option("-c", "--assume-clock", action="store_true", dest = "assume_clock",
                           default = False, help = "assume molecular clock (where possible)")
+        parser.add_option("","--ancestor-only", action="store_true", dest="ancestor_only",
+                          default=False, help = "reconstruct ancestors only (needs full directory tree from previous -s run)")
         
 
         
@@ -113,26 +115,27 @@ class DualTreeFactory(object):
     def create_reconstruction_algorithm(cls, theapp, options):
         algo = ReconstructionAlgorithm(theapp)
         
-        ## choose correct sequence module
-        if options.no_resolve_total:
-            algo.sequence_module = ModuleSequencesAsSumOfMajorAndMinor(algo, options.input_format, options.diploid_name)
-            options.short = True
-        elif options.pdt:
-            algo.sequence_module = ModuleSequencesAsPushdownAutomata(algo, options.input_format, options.diploid_name)
-        else:
-            algo.sequence_module = ModuleSequencesAsDualAcceptors(algo, options.input_format, options.fuzzy, options.diploid_name)
+        # choose correct sequence module
+        if not options.ancestor_only:
+            if options.no_resolve_total:
+                algo.sequence_module = ModuleSequencesAsSumOfMajorAndMinor(algo, options.input_format, options.diploid_name)
+                options.short = True
+            elif options.pdt:
+                algo.sequence_module = ModuleSequencesAsPushdownAutomata(algo, options.input_format, options.diploid_name)
+            else:
+                algo.sequence_module = ModuleSequencesAsDualAcceptors(algo, options.input_format, options.fuzzy, options.diploid_name)
         
-        ## choose correct distance module
-        if options.no_resolve_total:
-            algo.distance_module = ModuleDistancesTotalCN(algo)
-        elif options.no_resolve:
-            algo.distance_module = ModuleDistancesDualDirect(algo)
-            options.short = True ## implies short
-        elif options.resolve_with_tree:
-            algo.distance_module = ModuleDistancesDualDirect(algo)
-            raise DualTreeError("Resolve with tree not implemented yet.")
-        else: ## resolve and compute distances
-            algo.distance_module = ModuleDistancesResolveAlleles(algo, options.search_radius, options.pdt)
+            ## choose correct distance module
+            if options.no_resolve_total:
+                algo.distance_module = ModuleDistancesTotalCN(algo)
+            elif options.no_resolve:
+                algo.distance_module = ModuleDistancesDualDirect(algo)
+                options.short = True ## implies short
+            elif options.resolve_with_tree:
+                algo.distance_module = ModuleDistancesDualDirect(algo)
+                raise DualTreeError("Resolve with tree not implemented yet.")
+            else: ## resolve and compute distances
+                algo.distance_module = ModuleDistancesResolveAlleles(algo, options.search_radius, options.pdt)
 
         ## there is only one tree module currently
         algo.tree_module = ModuleTreeNeighbourJoining(algo)
@@ -1051,7 +1054,7 @@ class ModuleAncestorsPerAllele(object):
             #self.tree = neighbour.tree
             raise DualTreeError("No tree reconstructed! Can't infer ancestors!")
         
-        
+        self.log.writeln("######### BEGIN Ancestor reconstruction ############")
         if self.alternative_reconstruction:
             self.log.writeln("Using alternative ancestor reconstruction routine")
             treeA, int_seqsA, int_lblsA = self._reconstruct_ancestors_full_likelihood(self.tree, self.sequencesA, suffix="_A")
@@ -1062,6 +1065,8 @@ class ModuleAncestorsPerAllele(object):
         self.cnvtools.write_tree_files(treeA, TREE_FILENAME_A, output_dir = self.results_dir)
         self.cnvtools.write_tree_files(treeB, TREE_FILENAME_B, output_dir = self.results_dir)
         
+        self.log.writeln("######### END Ancestor reconstruction ############")
+
         ## now combine the trees
         combined_tree = TreeTools.combine_trees(treeA, treeB)
         self.cnvtools.write_tree_files(combined_tree, TREE_FILENAME_COMBINED, output_dir = self.results_dir)
@@ -1585,12 +1590,14 @@ class DualTreeMultichromeApp(object):
             newdir = self.output_dir + "/" + label
             for label, major_cn, minor_cn in self.cnvfiles:
                 app = self.appl_cache[label]
+                self.log.writeln("Starting ancestor computation for " + label)
                 app.run_ancestor_computation(tree)
                 info = TaskInfo(label, 
                                  app.algorithm.computation_results.final_tree,
                                  app.algorithm.computation_results.distance_matrix_pairwise,
                                  newdir, None)
                 self.task_info.append(info)
+                self.log.writeln("Finished ancestor computation for " + label)
 
         
         ## sort by label to assure correct chromosome order (if named sensibly)

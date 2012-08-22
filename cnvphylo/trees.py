@@ -264,18 +264,20 @@ class FitchMargoliash(object):
         for (indT, T) in enumerate(parsedTrees):
             
             ## correct the structure such that the root is a clade with three subclades
-            #is_nonterminal = [not c.is_terminal() for c in T.root]
-            #if len(T.root) == 2:
-            #    which_nonterminal = [i for i in range(0,len(is_nonterminal)) if is_nonterminal[i]]
-            #    if (len(which_nonterminal)==0):
-            #        raise TreesError("Phylip tree only had two taxa!")
-            #    elif (len(which_nonterminal)>1):
-            #        msg = "Phylip tree had invalid structure, please inspect tree file %s/outtree." % os.getcwd()
-            #        raise TreesError(msg)
-            #    else: ## exactly one non-terminal and one terminal
-            #        theclade = T.root.clades.pop(which_nonterminal[0])
-            #        T.root.clades += theclade.clades
-            #        del(theclade)
+            is_nonterminal = [not c.is_terminal() for c in T.root]
+            if len(T.root) == 2:
+                which_nonterminal = [i for i in range(0,len(is_nonterminal)) if is_nonterminal[i]]
+                if (len(which_nonterminal)==0): ## two terminals on the root
+                    raise TreesError("Phylip tree only had two taxa!")
+                else: ## at least one non-terminal
+                    theclade = T.root.clades.pop(which_nonterminal[0])
+                    b = theclade.branch_length
+                    ## divide branch lenght onto remaining branches
+                    T.root.clades[0].branch_length += b
+                    #theclade.clades[0].branch_length += b
+                    #theclade.clades[1].branch_length += b
+                    T.root.clades += theclade.clades
+                    del(theclade)
 
 
             ## and correct the terminal names
