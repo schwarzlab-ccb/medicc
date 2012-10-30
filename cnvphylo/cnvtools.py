@@ -36,6 +36,7 @@ ALIGN_BINARY = os.path.abspath(BIN_DIR + "/fst_align_std" + ".exe" if IS_WINDOWS
 SP_BINARY = os.path.abspath(BIN_DIR + "/fst_sp_std" + ".exe" if IS_WINDOWS else "")
 COUNT_BINARY = os.path.abspath(BIN_DIR + "/fst_count_paths" + ".exe" if IS_WINDOWS else "")
 RANDGENW_BINARY = os.path.abspath(BIN_DIR + "/fst_randgenweighted" + ".exe" if IS_WINDOWS else "")
+PDT_INTERSECT_BINARY = os.path.abspath(BIN_DIR + "/pdtintersect" + ".exe" if IS_WINDOWS else "")
 
 SORT_NONE=0
 SORT_FIRST=1
@@ -45,7 +46,8 @@ SORT_OPTIONS = [SORT_NONE, SORT_FIRST, SORT_SECOND]
 COMMAND_COMPOSE="fstcompose"
 COMMAND_INTERSECT="fstintersect"
 COMMAND_UNION="fstunion"
-COMMAND_OPTIONS = [COMMAND_COMPOSE, COMMAND_INTERSECT, COMMAND_UNION]
+COMMAND_PDTINTERSECT = PDT_INTERSECT_BINARY
+COMMAND_OPTIONS = [COMMAND_COMPOSE, COMMAND_INTERSECT, COMMAND_UNION, COMMAND_PDTINTERSECT]
 
 class CnvToolBox(object):
     """ Toolbox next version for doing lots of basic things with CNV FSTs """
@@ -112,9 +114,13 @@ class CnvToolBox(object):
                         p.append( Popen(shlex.split("%s %s -" % (command, file1), posix=not IS_WINDOWS), 
                                                     stdin = p[-1].stdout, stdout = subprocess.PIPE, stderr = subprocess.PIPE, shell=platform.system()=="Windows") )
                     else:
-                        p.append( Popen(shlex.split("%s %s %s" % (command, file1, file2), posix=not IS_WINDOWS), 
-                                                    stdin = p[-1].stdout, stdout = subprocess.PIPE, stderr = subprocess.PIPE, shell=platform.system()=="Windows") )
-
+                        if command == COMMAND_PDTINTERSECT:
+                            p.append( Popen(shlex.split("%s %s %s %s" % (command, file1, file2, self.config.pdt_parens_file), posix=not IS_WINDOWS), 
+                                stdout = subprocess.PIPE, stderr = subprocess.PIPE, shell=platform.system()=="Windows") )
+                        else:
+                            p.append( Popen(shlex.split("%s %s %s" % (command, file1, file2), posix=not IS_WINDOWS), 
+                                stdout = subprocess.PIPE, stderr = subprocess.PIPE, shell=platform.system()=="Windows") )
+                        
                     do_prune = False
                     if prune_weight >= 0 and prune_level <= level:
                         do_prune = True
@@ -166,6 +172,10 @@ class CnvToolBox(object):
 
     def bmass_intersect_quick(self, inputfsts, prune_weight = -1, prune_level = 0, detmin=True, return_filename=False):
         return self.bmulticommand(COMMAND_INTERSECT, inputfsts, prune_weight, prune_level, detmin=detmin, sort=SORT_FIRST
+                                  , return_filename=return_filename)
+
+    def bmass_intersect_quick_pdt(self, inputfsts, prune_weight = -1, prune_level = 0, detmin=True, return_filename=False):
+        return self.bmulticommand(COMMAND_PDTINTERSECT, inputfsts, prune_weight, prune_level, detmin=detmin, sort=SORT_NONE
                                   , return_filename=return_filename)
         
     def mass_intersect_quick(self, inputfsts, intersect_filename, prune_weight = -1, prune_level = 0, detmin=True):
@@ -414,6 +424,40 @@ class CnvToolBox(object):
             self.log.writeln("failed!")
             raise CnvToolsError(result[1])
 
+    def bshortestpath_pdt(self, infst, keep_parens=False):
+        """ prunes a pdt, expects pdt as binary and returns binary """
+        
+        self.log.write("Shortest path...")
+        p=[]
+        p.append(Popen(shlex.split("pdtshortestpath %s --pdt_parentheses=%s" % ("--keep_parentheses" if keep_parens else "", self.config.pdt_parens_file),
+                                   posix=not IS_WINDOWS), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     close_fds=platform.system()!="Windows", shell=platform.system()=="Windows"))
+        result = p[-1].communicate(input=self._input_binary(infst))
+        _cleanup(p)
+        if p[-1].returncode == 0:
+            self.log.writeln("done!")
+            return result[0]
+        else:
+            self.log.writeln("failed!")
+            raise CnvToolsError(result[1])
+
+    def bcompose_pdt(self, infst1, infst2, left_pdt=True):
+        """ composes a fst with a pdt, returns binary """
+        
+        self.log.write("Pdtcompose...")
+        p=[]
+        p.append(Popen(shlex.split("pdtcompose --pdt_parentheses=%s %s %s %s" % (self.config.pdt_parens_file, "--left_pdt=false" if not left_pdt else "", self._input_filename(infst1), self._input_filename(infst2)),
+                                   posix=not IS_WINDOWS), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     close_fds=platform.system()!="Windows", shell=platform.system()=="Windows"))
+        result = p[-1].communicate()
+        _cleanup(p)
+        if p[-1].returncode == 0:
+            self.log.writeln("done!")
+            return result[0]
+        else:
+            self.log.writeln("failed!")
+            raise CnvToolsError(result[1])
+
     def bshortestdistance(self, infst, reverse=False):
         """ computes shortestdistance in a fst """
         
@@ -428,6 +472,8 @@ class CnvToolBox(object):
             self.log.writeln("done!")
             reader = csv.reader(StringIO(result[0]), delimiter="\t")
             shortest_distances = [(int(a1), float(a2)) for a1, a2 in reader]
+            if not len(shortest_distances): 
+                raise CnvToolsError("Shortest distance failed")
             return shortest_distances
         else:
             self.log.writeln("failed!")
@@ -510,6 +556,22 @@ class CnvToolBox(object):
         else:
             self.log.writeln("failed!")
             raise CnvToolsError(result[1])
+
+    def barcsort(self, fst, sort_type="olabel"):
+        """ arcsorts the fst """
+        
+        self.log.write("Sorting (arc)...")
+        
+        p=[]
+        p.append(Popen(shlex.split("fstarcsort --sort_type=%s" % sort_type, posix=platform.system()!="Windows"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=platform.system()!="Windows", shell=platform.system()=="Windows"))
+        result = p[-1].communicate(input=self._input_binary(fst))
+        _cleanup(p)
+        if p[-1].returncode == 0:
+            self.log.writeln("done!")
+            return result[0]
+        else:
+            self.log.writeln("failed!")
+            raise CnvToolsError(result[1])
                 
     def bmap(self, inputfst, map_type="identity"):
         """ maps the fsts """
@@ -520,7 +582,7 @@ class CnvToolBox(object):
         p.append(Popen(shlex.split("fstmap --map_type='%s'"
                        % map_type, posix=not IS_WINDOWS), 
                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=platform.system()!="Windows", shell=platform.system()=="Windows"))
-        result = p[-1].communicate(input=inputfst)
+        result = p[-1].communicate(input=self._input_binary(inputfst))
         _cleanup(p)
         if p[-1].returncode == 0:
             self.log.writeln("done!")
@@ -540,8 +602,7 @@ class CnvToolBox(object):
                 p.append(Popen(shlex.split("fstdeterminize %s/%s.bin" % (self.config.working_dir, filename), posix=not IS_WINDOWS), 
                                stdout=subprocess.PIPE, shell=platform.system()=="Windows"))
             if minimize:
-                p.append(Popen(shlex.split("fstminimize", posix=not IS_WINDOWS), 
-                               stdout=subprocess.PIPE, stdin=p[-1].stdout, shell=platform.system()=="Windows"))
+                p.append(Popen(shlex.split("fstminimize", posix=not IS_WINDOWS), stdout=subprocess.PIPE, stdin=p[-1].stdout, shell=platform.system()=="Windows"))
             
             binary = p[-1].communicate()[0]
             _cleanup(p)
@@ -834,7 +895,7 @@ class CNVAligner(object):
         return composed_filename
 
     def projectPDT(self, filename, detweight=-1, minimize = True, from_right=False, project=True, rmweights=False):
-        """ composes the given sequence with the aligner and projects to output (unless project=false)"""
+        """ composes the given sequence with the aligner and projects to output (unless project=false) """
         
         self.log.write("Composing " + filename + " with aligner " + self.fstpath + "...")
         if not os.path.isabs(filename):
@@ -867,19 +928,13 @@ class CNVAligner(object):
 								stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows") )
 
         if minimize and project: ## can't minimize if not projecting
-            #p.append( Popen(shlex.split("pdtexpand --pdt_parentheses=%s" %  (self.config.pdt_parens_file) + (" --weight=%f" % (detweight) if detweight >=0 else ""), posix=not IS_WINDOWS)
-            #                , stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows"))
-            p.append( Popen(shlex.split("fstrmepsilon", posix=not IS_WINDOWS), stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows"))
-            p.append( Popen(shlex.split("fstdeterminize", posix=not IS_WINDOWS), stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows"))
-
+            p.append( Popen(shlex.split("fstdeterminize" + (" --weight=%f" % (detweight) if detweight >=0 else ""), posix=not IS_WINDOWS), stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows"))
             if detweight>=0:
                 self.log.write("detweight=%f..." % detweight)
-            
             p.append( Popen(shlex.split("fstminimize", posix=not IS_WINDOWS), stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows") )
-
+        
         if rmweights:
-            p.append( Popen(shlex.split("fstmap --map_type='rmweight'", posix=not IS_WINDOWS), stdout = subprocess.PIPE, 
-							stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows") )
+            p.append( Popen(shlex.split("fstmap --map_type='rmweight'", posix=not IS_WINDOWS), stdout = subprocess.PIPE, stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows") )
 
 
         result = p[-1].communicate()
@@ -993,8 +1048,7 @@ class CNVAligner(object):
             raise CnvToolsError(result[1])
 
     def align_pair(self, source, target, shortest_path = False):
-        """ computes shortest distance (or shortest path if shortest_path=True) from the source file to the target file 
-        using a PDT target """
+        """ computes shortest distance (or shortest path if shortest_path=True) from the source file to the target file """
         
         value = -1
         self.log.write("Computing new distances...")
@@ -1044,8 +1098,9 @@ class CNVAligner(object):
         else:
             self.log.writeln("failed!")
             raise CnvToolsError(result[1])
-        
 
+
+        
 class CnvToolsError(CnvPhyloError):
     """ Exception class for this module """ 
     def __init__(self, message):

@@ -121,7 +121,7 @@ class DualTreeFactory(object):
                 algo.sequence_module = ModuleSequencesAsSumOfMajorAndMinor(algo, options.input_format, options.diploid_name)
                 options.short = True
             elif options.pdt:
-                algo.sequence_module = ModuleSequencesAsPushdownAutomata(algo, options.input_format, options.diploid_name)
+                algo.sequence_module = ModuleSequencesAsPushdownAcceptors(algo, options.input_format, options.diploid_name)
             else:
                 algo.sequence_module = ModuleSequencesAsDualAcceptors(algo, options.input_format, options.fuzzy, options.diploid_name)
         
@@ -135,7 +135,10 @@ class DualTreeFactory(object):
                 algo.distance_module = ModuleDistancesDualDirect(algo)
                 raise DualTreeError("Resolve with tree not implemented yet.")
             else: ## resolve and compute distances
-                algo.distance_module = ModuleDistancesResolveAlleles(algo, options.search_radius, options.pdt)
+                if options.pdt:
+                    algo.distance_module = ModuleDistancesResolveAllelesPDT(algo, options.search_radius)
+                else:
+                    algo.distance_module = ModuleDistancesResolveAlleles(algo, options.search_radius)
 
         ## there is only one tree module currently
         algo.tree_module = ModuleTreeNeighbourJoining(algo)
@@ -391,7 +394,7 @@ class ModuleSequencesAsDualAcceptors(object):
                 
         return textFSTs
 
-class ModuleSequencesAsPushdownAutomata(object):
+class ModuleSequencesAsPushdownAcceptors(object):
     PAREN1_OPEN = "("
     PAREN2_OPEN = "["
     PAREN3_OPEN = "{"
@@ -632,13 +635,12 @@ class ModuleSequencesAsSumOfMajorAndMinor(object):
         
 
 
-                
-class ModuleDistancesResolveAlleles(object):
+class ModuleDistancesResolveAllelesPDT(object):
     """ Computes distances from dual acceptors by resolving the alleles first and
     adding the distance matrices. Uses the iterative version of the solver for the
-    Fermat-Weber problem to resolve the alleles. That's the standard approach currently. """
-    
-    def __init__(self, container, search_radius=1, usePDTapproach = False):
+    Fermat-Weber problem based on PDTs to resolve the alleles. """
+
+    def __init__(self, container, search_radius=1):
         ## input
         self.files = None
         self.diploid = None
@@ -652,7 +654,233 @@ class ModuleDistancesResolveAlleles(object):
         
         ## options
         self.search_radius = search_radius
-        self.usePDT = usePDTapproach
+        
+        ## tools
+        self.aligner_dual_asymm = container.app.aligner_dual_asymm
+        self.aligner_symm = container.app.aligner_symm
+        self.aligner_dual_symm = container.app.aligner_dual_symm
+        self.aligner_asymm_ls = container.app.aligner_asymm_ls
+        self.aligner_asymm_nls = container.app.aligner_asymm_nls
+        self.cnvtools = container.app.cnvtools
+        self.log = container.app.log
+        
+    def run(self):
+        ## update input
+        self.files = self.results.files
+        self.diploid = self.results.diploid
+
+        nseqs = len(self.files[0])
+        binsize = 3
+        if nseqs < 3:
+            raise DualTreeError("Can't compute center from less then 3 sequences.")
+        if not self.diploid:
+            raise DualTreeError("Distance module hasn't received a diploid!")
+        
+
+        center = self._find_fermat_sequence2()
+
+        center_filename = "center_final"
+
+        with open("%s/%s.bin" % (self.working_dir, center_filename), "wb") as fd_center:
+            fd_center.write(center)
+        
+        ## align center back to individual files
+        def resolve_alleles_pdt(seq):
+            result = self.aligner_asymm_nls.find_closest_target_pdt(center_filename, seq)
+            return result
+            
+        sequencesA = []
+        sequencesB = []
+        final_sequences = [resolve_alleles_pdt(seq) for seq in self.files[0]]
+
+        ## now extract the two alleles from the sequence
+        text_sequences = [self.cnvtools.get_sequences(seq)[0] for seq in final_sequences]
+        for index, seq in enumerate(text_sequences):
+            splitstring = seq.split(ModuleSequencesAsPushdownAcceptors.SEPARATOR)
+            assert(len(splitstring)==2)
+            alleleA = splitstring[0]
+            alleleB = splitstring[1][::-1] ## invert because of the way context-free grammars are evaluated (inside-out)
+            fstA = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleA], ALPHABET, 0)
+            fstB = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleB], ALPHABET, 0)
+            filenameA = self.files[0][index] + "_A"
+            filenameB = self.files[0][index] + "_B"
+            with open("%s/%s.bin" % (self.working_dir, filenameA), "wb") as fdA:
+                fdA.write(self.cnvtools.bcompile(fstA, acceptor=True))
+            with open("%s/%s.bin" % (self.working_dir, filenameB), "wb") as fdB:
+                fdB.write(self.cnvtools.bcompile(fstB, acceptor=True))
+            sequencesA.append(filenameA)
+            sequencesB.append(filenameB)
+        
+        ## build sums for total CN files;
+        ## only first path is taken
+        binaries_sum = [self.cnvtools.sum_sequences(fst1, fst2) for fst1, fst2 in zip(sequencesA, sequencesB)]
+        
+        for idx in range(0, len(binaries_sum)):
+            with open("%s/%s_totalCN.bin" % (self.working_dir, self.files[0][idx]), "wb") as fd:
+                fd.write(str(binaries_sum[idx]))
+        
+        self.results.sequencesA = (sequencesA, self.files[1]) ## same order as original files
+        self.results.sequencesB = (sequencesB, self.files[1])
+    
+        ## step 4: run the algorithm
+        distancesA = self.aligner_symm.align_pairwise(sequencesA)
+        distancesB = self.aligner_symm.align_pairwise(sequencesB)    
+        distances = distancesA + distancesB
+         
+        with open(self.results_dir + "/" + DISTANCE_FILENAME_A, "w") as fd_distance:
+            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesA, self.files[1], sort=True))
+        with open(self.results_dir + "/" + DISTANCE_FILENAME_B, "w") as fd_distance:
+            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesB, self.files[1], sort=True))
+        with open(self.results_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "w") as fd_distance:
+            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, self.files[1], sort=True))
+
+        self.results.distance_matrix_pairwise = (distances, self.files[1])
+
+    def _find_fermat_sequence2(self):
+        ## first project sequences
+        composed_sequences = [self.aligner_asymm_nls.projectPDT(
+                                    s, minimize=True, from_right=True) 
+                                for s in self.files[0]]
+        
+        ## compute pairwise distances
+        #distmat = numpy.zeros((len(self.files[0]), len(self.files[0])))
+        #for i in range(len(self.files[0])):
+        #    for j in range(i+1, len(self.files[0])):
+        #        val = self.cnvtools.bshortestdistance( self.cnvtools.bshortestpath_pdt( self.cnvtools.bmass_intersect_quick_pdt([composed_sequences[i], composed_sequences[j]]) ) )[0][1]
+        #        distmat[i,j] = distmat[j,i] = val
+
+        #kernmat = numpy.exp(-distmat)
+        #Ksum = kernmat.sum()
+        #Krowsums = kernmat.sum(1)
+        #n = kernmat.shape[0]
+        #distToCenter = numpy.zeros(n)
+        #for i in range(n):
+        #    distToCenter[i] = kernmat[i,i] - 2.0/n * Krowsums[i] + 1.0/n**2 * Ksum
+        
+        ##choice = numpy.argsort(distToCenter)[0:3]
+        choice = [2,3,25]
+
+        ## align to diploid
+        ##diploid_p = self.aligner_asymm_nls.projectPDT(self.diploid, minimize=True, from_right=True)
+        sp = self.cnvtools.bshortestpath_pdt(self.cnvtools.bmass_intersect_quick_pdt([composed_sequences[choice[0]], composed_sequences[choice[1]], composed_sequences[choice[2]]]))
+
+        center = self.cnvtools.bdetmin(self.cnvtools.bmap(sp, map_type="rmweight"), rmepsilon=True)
+
+        with tempfile.NamedTemporaryFile(delete=False) as fd_tmp:
+            fd_tmp.write(center)
+
+        distances = self._determine_distance_to_others(center, composed_sequences)
+        sd = sum(distances)
+        self.log.is_logging = True
+        self.log.write("(%d,%d):%.2f.." % (i,j,sd)) 
+
+        self.log.writeln("done!")
+        return center
+
+    def _find_fermat_sequence(self):
+        
+        ## first project sequences
+        composed_sequences = [self.aligner_asymm_nls.projectPDT(
+                                    s, minimize=True, from_right=True) 
+                                for s in self.files[0]]
+
+        ## generate initial candidate sequence
+        candidate = tempfile.NamedTemporaryFile(delete=False).name
+        shutil.copy("%s/%s.bin" % (self.working_dir, self.diploid), candidate)
+        
+        maxit = 1000
+        it = 0
+        self.log.write("Searching for Fermat point...")
+        
+        distances = self._determine_distance_to_others(candidate, composed_sequences)
+        order = sorted(range(len(distances)), key=distances.__getitem__)
+        i = order[0]
+        j = order[1]
+        sd = sum(distances)
+        self.log.write("(%d,%d):%.2f.." % (i,j,sd)) 
+
+        index_combinations = [(a,b) for a in range(0,len(composed_sequences)) for b in range(a+1,len(composed_sequences))]
+        index_combinations.remove((min(i,j), max(i,j)))
+                
+        while len(index_combinations)>0:
+            ## now find next i,j pair
+            order = sorted(range(len(distances)), key=distances.__getitem__)
+            possible_index_combinations = [(min(order[a],order[b]), max(order[a],order[b])) for a in range(0,len(order)) for b in range(a+1,len(order))]
+            for (i,j) in possible_index_combinations:
+                try:
+                    index_combinations.index((i,j))
+                    break
+                except ValueError:
+                    pass
+
+            self.log.is_logging=False
+            index_combinations.remove((min(i,j), max(i,j)))
+            new_candidate = self._generate_new_candidate(candidate, composed_sequences[i], composed_sequences[j])
+            distances = self._determine_distance_to_others(new_candidate, composed_sequences, max_distance=sd)
+            sd_new = sum(distances)
+            self.log.is_logging = True
+            if sd < 0 or sd_new <= sd: ## first iteration or still improving
+                candidate = new_candidate
+                sd = sd_new
+                self.log.write("(%d,%d):%.2f.." % (i,j,sd_new)) 
+            else:
+                self.log.write("[(%d,%d):%.2f].." % (i,j,sd_new))
+                ##self.log.write(".")
+
+            
+        self.log.writeln("done!")
+        center = self.cnvtools.bshortestpath(candidate) ## choose arbitrary center out of optimal solutions
+        return center
+
+    def _generate_new_candidate(self, candidate, seq1, seq2):        
+        extra = self.aligner_asymm_nls.projectPDT(candidate, minimize=True, from_right=True, rmweights=True)
+        intersect = self.cnvtools.bmass_intersect_quick_pdt([extra, seq1, seq2], prune_weight=-1)
+        center = self.cnvtools.bmap(self.cnvtools.bdetmin(self.cnvtools.bshortestpath_pdt(intersect), rmepsilon=True), map_type="rmweight")
+        with tempfile.NamedTemporaryFile(delete=False) as fd_tmp:
+            fd_tmp.write(center)
+        
+        return fd_tmp.name
+
+    def _determine_distance_to_others(self, candidate, others, max_distance=0):
+        is_logging = self.log.is_logging
+        self.log.is_logging=False
+        distances = []
+        distsum = 0
+        for file in others:
+            if (max_distance > 0) and (distsum > max_distance):
+                val = float("inf")
+            else:
+                sorted = self.cnvtools.barcsort(candidate, sort_type="olabel")
+                composed = self.cnvtools.bcompose_pdt(sorted, file, left_pdt=False)
+                sp = self.cnvtools.bdetmin(self.cnvtools.bshortestpath_pdt(composed), True)
+                val = self.cnvtools.bshortestdistance(sp, reverse=True)[0][1]
+
+            distances.append(val)
+            distsum += val
+        
+        self.log.is_logging = is_logging
+        return distances
+
+
+class ModuleDistancesResolveAlleles(object):
+    """ Computes distances from dual acceptors by resolving the alleles first and
+    adding the distance matrices. Uses the iterative version of the solver for the
+    Fermat-Weber problem to resolve the alleles. That's the standard approach currently. """
+    
+    def __init__(self, container, search_radius=1):
+        ## input
+        self.files = None
+        self.diploid = None
+                
+        ## output
+        self.results = container.computation_results
+                
+        ## environment
+        self.working_dir = container.app.working_dir
+        self.results_dir = container.app.results_dir
+        
+        ## options
+        self.search_radius = search_radius
         
         ## tools
         self.aligner_dual_asymm = container.app.aligner_dual_asymm
@@ -684,13 +912,8 @@ class ModuleDistancesResolveAlleles(object):
 
         #######################################################################################################################################
         ## first determine pruning thresholds and project sequences
-        if not self.usePDT:
-            composed_sequences = [self.aligner_dual_asymm.project(
-                                        s, minimize=True, from_right=True) 
-                                  for s in self.files[0]]
-        else:
-            composed_sequences = [self.aligner_asymm_nls.projectPDT(
-                                        s, minimize=True, from_right=True) 
+        composed_sequences = [self.aligner_dual_asymm.project(
+                                  s, minimize=True, from_right=True) 
                                   for s in self.files[0]]
 
 
@@ -748,42 +971,17 @@ class ModuleDistancesResolveAlleles(object):
                 fd_final.write(result)
             return final_name
 
-        def resolve_alleles_pdt(seq):
-            result = self.aligner_asymm_nls.find_closest_target_pdt(center_filename, seq)
-            return result
-            
         sequencesA = []
         sequencesB = []
-        if not self.usePDT:            
-            final_sequences = [resolve_alleles(seq) for seq in self.files[0]]
+        final_sequences = [resolve_alleles(seq) for seq in self.files[0]]
 
-            ## now decode
-            decoded_sequences = [self.cnvtools.encode_sequence(s, DUAL_CODEX, decode=True) for s in final_sequences]
+        ## now decode
+        decoded_sequences = [self.cnvtools.encode_sequence(s, DUAL_CODEX, decode=True) for s in final_sequences]
         
-            ## and project to gather the individual alleles
-            sequencesA = [self.cnvtools.project_sequence(s, to_output=False, suffix="_A") for s in decoded_sequences]
-            sequencesB = [self.cnvtools.project_sequence(s, to_output=True, suffix="_B") for s in decoded_sequences]
-        else:
-            final_sequences = [resolve_alleles_pdt(seq) for seq in self.files[0]]
-
-            ## now extract the two alleles from the sequence
-            text_sequences = [self.cnvtools.get_sequences(seq)[0] for seq in final_sequences]
-            for index, seq in enumerate(text_sequences):
-                splitstring = seq.split(ModuleSequencesAsPushdownAutomata.SEPARATOR)
-                assert(len(splitstring)==2)
-                alleleA = splitstring[0]
-                alleleB = splitstring[1][::-1] ## invert because of the way context-free grammars are evaluated (inside-out)
-                fstA = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleA], ALPHABET, 0)
-                fstB = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleB], ALPHABET, 0)
-                filenameA = self.files[0][index] + "_A"
-                filenameB = self.files[0][index] + "_B"
-                with open("%s/%s.bin" % (self.working_dir, filenameA), "wb") as fdA:
-                    fdA.write(self.cnvtools.bcompile(fstA, acceptor=True))
-                with open("%s/%s.bin" % (self.working_dir, filenameB), "wb") as fdB:
-                    fdB.write(self.cnvtools.bcompile(fstB, acceptor=True))
-                sequencesA.append(filenameA)
-                sequencesB.append(filenameB)
-        
+        ## and project to gather the individual alleles
+        sequencesA = [self.cnvtools.project_sequence(s, to_output=False, suffix="_A") for s in decoded_sequences]
+        sequencesB = [self.cnvtools.project_sequence(s, to_output=True, suffix="_B") for s in decoded_sequences]
+       
         ## build sums for total CN files;
         ## only first path is taken
         binaries_sum = [self.cnvtools.sum_sequences(fst1, fst2) for fst1, fst2 in zip(sequencesA, sequencesB)]
@@ -809,31 +1007,6 @@ class ModuleDistancesResolveAlleles(object):
 
         self.results.distance_matrix_pairwise = (distances, self.files[1])
 
-    def _find_center(self, files, candidate=None, search_radius=2):        
-        
-            
-        ## compose each with edit distance, project to output and intersect
-        #composed_sequences = [self.aligner_dual_asymm.project(
-        #                            s, detweight = thresholds[files.index(s)], minimize=True, from_right=True) 
-        #                      for s in files]
-        
-        composed_sequences = files[:]
-        
-        if candidate:
-            extra = self.aligner_dual_asymm.project(candidate, detweight=search_radius, 
-                                                    minimize=True, from_right=True, rmweights=True)
-        
-        composed_sequences.append(extra)
-        
-        intersect = self.cnvtools.bmass_intersect_quick(composed_sequences, prune_weight=-1)
-#        center = self.cnvtools.bmap( self.cnvtools.bprune(intersect, weight=0), map_type="rmweight" )
-        #center = self.cnvtools.bprune(intersect, weight=0)
-        center = self.cnvtools.bmap( self.cnvtools.bshortestpath(intersect), map_type="rmweight")
-        with tempfile.NamedTemporaryFile(delete=False) as fd_tmp:
-            fd_tmp.write(center)
-        
-        return fd_tmp.name
-
     def _find_center_fast(self, files, candidate=None, search_radius=2):        
         
             
@@ -843,38 +1016,19 @@ class ModuleDistancesResolveAlleles(object):
         #                      for s in files]
         
       
-        if candidate:
-            if not self.usePDT:
-                extra = self.aligner_dual_asymm.project(candidate, detweight=search_radius, 
-                                                    minimize=True, from_right=True, rmweights=True)
-            else: ## use standard aligner, not dual for same thing
-                extra = self.aligner_asymm_nls.project(candidate, detweight=search_radius, 
-                                                    minimize=True, from_right=True, rmweights=True)
-
+        if candidate: 
+            extra = self.aligner_dual_asymm.project(candidate, detweight=search_radius, 
+                                                minimize=True, from_right=True, rmweights=True)
         else:
             self.log.writeln("No candidate!")
         
-        filtered_sequences = [self.cnvtools.bmass_intersect_quick([extra, s], return_filename=True) for s in files]        
+        
+        filtered_sequences = [self.cnvtools.bmass_intersect_quick([extra, s], return_filename=True) for s in files]
         
         intersect = self.cnvtools.bmass_intersect_quick(filtered_sequences, prune_weight=-1)
         sd = self.cnvtools.bshortestdistance(intersect, reverse=True)[0][1]
         center = self.cnvtools.bmap( self.cnvtools.bprune(intersect, weight=0), map_type="rmweight" )
-        #center = self.cnvtools.bprune(intersect, weight=0)
-#        center = self.cnvtools.bmap( self.cnvtools.bshortestpath(intersect), map_type="rmweight")
-        with tempfile.NamedTemporaryFile(delete=False) as fd_tmp:
-            fd_tmp.write(center)
-        
-        return (fd_tmp.name, sd)
 
-    def _find_center_fast_pdt(self, files, candidate=None, search_radius=2):        
-        
-        filtered_sequences = [self.cnvtools.bmass_intersect_quick([extra, s], return_filename=True) for s in files]        
-        
-        intersect = self.cnvtools.bmass_intersect_quick(filtered_sequences, prune_weight=-1)
-        sd = self.cnvtools.bshortestdistance(intersect, reverse=True)[0][1]
-        center = self.cnvtools.bmap( self.cnvtools.bprune(intersect, weight=0), map_type="rmweight" )
-        #center = self.cnvtools.bprune(intersect, weight=0)
-#        center = self.cnvtools.bmap( self.cnvtools.bshortestpath(intersect), map_type="rmweight")
         with tempfile.NamedTemporaryFile(delete=False) as fd_tmp:
             fd_tmp.write(center)
         

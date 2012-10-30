@@ -37,7 +37,7 @@ endif
 # Add inputs and outputs from these tool invocations to the build variables 
 
 # All Target
-all: fst_align_log fst_align_std fst_sp_std n_step_composition mle_with_decoding nearest_sequence fst_offset_weights fst_count_paths test productfst fst_std2log
+all: fst_align_log fst_align_std fst_sp_std n_step_composition mle_with_decoding nearest_sequence fst_offset_weights fst_count_paths test productfst fst_std2log pdtintersect
 
 
 # Tool invocations
@@ -92,6 +92,9 @@ test: test.cpp
 
 productfst: productfst.cpp
 	g++ -o bin/productfst productfst.cpp -lfst -ldl -O3
+
+pdtintersect: pdtintersect.cpp
+	g++ -o bin/pdtintersect pdtintersect.cpp -lfst -ldl -O3
 
 fst_std2log: fst_std2log.cpp fst_library.o
 	g++ -o bin/fst_std2log fst_std2log.cpp -lfst -ldl -O3
