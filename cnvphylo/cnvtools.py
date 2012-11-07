@@ -32,11 +32,11 @@ import platform
 
 HOME = os.getenv("HOME")
 
-ALIGN_BINARY = os.path.abspath(BIN_DIR + "/fst_align_std" + ".exe" if IS_WINDOWS else "")
-SP_BINARY = os.path.abspath(BIN_DIR + "/fst_sp_std" + ".exe" if IS_WINDOWS else "")
-COUNT_BINARY = os.path.abspath(BIN_DIR + "/fst_count_paths" + ".exe" if IS_WINDOWS else "")
-RANDGENW_BINARY = os.path.abspath(BIN_DIR + "/fst_randgenweighted" + ".exe" if IS_WINDOWS else "")
-PDT_INTERSECT_BINARY = os.path.abspath(BIN_DIR + "/pdtintersect" + ".exe" if IS_WINDOWS else "")
+ALIGN_BINARY = os.path.abspath(BIN_DIR + "/fst_align_std" + (".exe" if IS_WINDOWS else ""))
+SP_BINARY = os.path.abspath(BIN_DIR + "/fst_sp_std" + (".exe" if IS_WINDOWS else ""))
+COUNT_BINARY = os.path.abspath(BIN_DIR + "/fst_count_paths" + (".exe" if IS_WINDOWS else ""))
+RANDGENW_BINARY = os.path.abspath(BIN_DIR + "/fst_randgenweighted" + (".exe" if IS_WINDOWS else ""))
+PDT_INTERSECT_BINARY = os.path.abspath(BIN_DIR + "/pdtintersect" + (".exe" if IS_WINDOWS else ""))
 
 SORT_NONE=0
 SORT_FIRST=1
