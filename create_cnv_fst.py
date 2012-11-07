@@ -17,7 +17,7 @@ parser.add_option("-s", "--symbol-file", action = "store", type = "string", dest
 parser.add_option("-c", "--choice", action = "store", dest = "choice", default = "c", 
                   help = "which fst to create: symmetric edit distance FST without length scoring (d),\
                   asymmetric FST with length scoring (l), asymmetric FST without length scoring (m),\
-                  experimental LOH edit distance (x)")
+                   asymmetric FST without length scoring [deletions only] (md), experimental LOH edit distance (x)")
 parser.add_option("-a", "--alphabet", action = "store", dest = "alphabet", default = "", 
                   help = "alphabet to use if not 0:f")
 parser.add_option("-x", "--separator", action="store_true", dest = "separator", default = False, help = "add separator")
@@ -39,6 +39,8 @@ elif options.choice == "l":
     fst_signal = FSTFactory.create_cnv_fst_asymm_lengthscoring(alphabet, separator= ("X" if options.separator else None), add_zeros=options.zeros)
 elif options.choice == "m":
     fst_signal = FSTFactory.create_cnv_fst_asymm_no_lengthscoring(alphabet, separator=("X" if options.separator else None), add_zeros=options.zeros)
+elif options.choice == "md":
+    fst_signal = FSTFactory.create_cnv_fst_asymm_no_lengthscoring(alphabet, separator=("X" if options.separator else None), add_zeros=options.zeros, deletions_only=True)
 elif options.choice == "x":
     fst_signal = FSTFactory.create_cnv_fst_asymm_loh_only(alphabet, separator=("X" if options.separator else None))
 elif options.choice == "duplicate":

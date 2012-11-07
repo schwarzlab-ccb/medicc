@@ -50,10 +50,12 @@ def main():
     options.threads = 1
     options.alleles_fixed = False
     options.alt_recon = False
-    options.no_resolve = False
+    ##options.no_resolve = False
     options.resolve_with_tree = False
     options.disable_threading = True
-
+    if options.pdt:
+        #cnvtools.FST_DIR = os.path.abspath(PROJECT_HOME + "/../edit_distance_pdt")
+        pass
 
     if len(args) != 2:
         parser.error("incorrect number of arguments")

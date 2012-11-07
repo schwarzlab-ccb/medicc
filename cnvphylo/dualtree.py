@@ -93,8 +93,8 @@ class DualTreeFactory(object):
         #                  default = False, help = "assume the minor and major files are already the alleles")
         ##parser.add_option("", "--alt-recon", action="store_true", dest = "alt_recon",
         ##                  default = False, help = "use alternative ancestor reconstruction routine")
-        ##parser.add_option("", "--no-resolve", action="store_true", dest = "no_resolve",
-        ##                  default = False, help = "don't resolve alleles, work with ambigous acceptors, implies -s")
+        parser.add_option("", "--no-resolve", action="store_true", dest = "no_resolve",
+                          default = False, help = "don't resolve alleles, work with ambigous acceptors, implies -s")
         parser.add_option("-t", "--total", action="store_true", dest = "no_resolve_total",
                           default = False, help = "don't resolve alleles, using total CN instead, implies -s")
         parser.add_option("-p", "--pdt", action="store_true", dest = "pdt", default=False, help = "resolve alleles using pushdown transducers (EXPERIMENTAL)")
@@ -129,10 +129,12 @@ class DualTreeFactory(object):
             if options.no_resolve_total:
                 algo.distance_module = ModuleDistancesTotalCN(algo)
             elif options.no_resolve:
-                algo.distance_module = ModuleDistancesDualDirect(algo)
-                options.short = True ## implies short
+                options.short = True ## always implies short
+                if not options.pdt:
+                    algo.distance_module = ModuleDistancesDualDirect(algo)
+                else:
+                    algo.distance_module = ModuleDistancesPDTDirect(algo)
             elif options.resolve_with_tree:
-                algo.distance_module = ModuleDistancesDualDirect(algo)
                 raise DualTreeError("Resolve with tree not implemented yet.")
             else: ## resolve and compute distances
                 if options.pdt:
@@ -677,7 +679,7 @@ class ModuleDistancesResolveAllelesPDT(object):
             raise DualTreeError("Distance module hasn't received a diploid!")
         
 
-        center = self._find_fermat_sequence2()
+        center = self._find_fermat_sequence()
 
         center_filename = "center_final"
 
@@ -1034,7 +1036,7 @@ class ModuleDistancesResolveAlleles(object):
         
         return (fd_tmp.name, sd)
 
-class ModuleDistancesFromPDT(object):
+class ModuleDistancesPDTDirect(object):
     """ Computes distances from PDTs directly """
     
     def __init__(self, container):
@@ -1062,22 +1064,27 @@ class ModuleDistancesFromPDT(object):
         self.diploid = self.results.diploid
 
         nseqs = len(self.files[0])
-        binsize = 3
         if nseqs < 3:
             raise DualTreeError("Can't compute center from less then 3 sequences.")
-        if not self.diploid:
-            raise DualTreeError("Distance module hasn't received a diploid!")
-        
-        #######################################################################################################################################
-        ## test: build distance matrix directly on PDTs
-        
-        distances = self.aligner_symm.align_pairwise_pdt(self.files[0])
-        with open(self.results_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "wb") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, self.files[1], sort=True))
+        #if not self.diploid:
+        #    raise DualTreeError("Distance module hasn't received a diploid!")
 
-        #######################################################################################################################################
+        ## first project sequences
+        composed_sequences = [self.aligner_asymm_nls.projectPDT(
+                                    s, minimize=True, from_right=True) 
+                                for s in self.files[0]]
+        
+        ## compute pairwise distances
+        distmat = numpy.zeros((nseqs, nseqs))
+        for i in range(nseqs-1):
+            for j in range(i+1, nseqs):
+                if i==3 and j==4:
+                    pass
+                shortestPath = self.cnvtools.bdetmin( self.cnvtools.bshortestpath_pdt( self.cnvtools.bmass_intersect_quick_pdt([composed_sequences[i], composed_sequences[j]]) ), rmepsilon=True)
+                val = self.cnvtools.bshortestdistance( shortestPath, reverse=True )[0][1]
+                distmat[i,j] = distmat[j,i] = val
     
-        self.results.distance_matrix_pairwise = (distances, self.files[1])
+        self.results.distance_matrix_pairwise = (distmat, self.files[1])
 
 class ModuleDistancesDualDirect(object):
     """ Computes distances over the dual acceptors directly without resolving alleles """
@@ -1095,17 +1102,20 @@ class ModuleDistancesDualDirect(object):
         
         ## tools
         self.aligner_dual_symm = container.app.aligner_dual_symm
+        self.aligner_dual_asymm = container.app.aligner_dual_asymm
         self.cnvtools = container.app.cnvtools
     
     def run(self):
         ## update input
         self.files = self.results.files
         
-        distances = self.aligner_dual_symm.align_pairwise(self.files[0])
-        self.results.distance_matrix_pairwise = (distances, self.files[1])
+        distmat = self.aligner_dual_symm.align_pairwise(self.files[0])
+
+
+        self.results.distance_matrix_pairwise = (distmat, self.files[1])
 
         with open(self.results_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "w") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, self.files[1], sort=True))
+            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distmat, self.files[1], sort=True))
 
 class ModuleDistancesTotalCN(object):
     """ Computes distances over the total CN,i.e. major + minor """
