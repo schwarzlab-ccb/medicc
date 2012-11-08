@@ -54,7 +54,7 @@ def parse_phylip_format(fd):
             for i in range(0,nTaxa):
                 row = next(csvReader)
                 taxa.append(row[0])
-                rows.append([float(r) for r in row[1:]])
+                rows.append([float(r) for r in row[1:] if r != ""])
             allDistances.append(numpy.array(rows))
             allTaxa.append(taxa)
     except StopIteration:

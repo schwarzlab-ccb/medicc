@@ -903,7 +903,17 @@ class ModuleDistancesResolveAlleles(object):
         if nseqs < 3:
             raise DualTreeError("Can't compute center from less then 3 sequences.")
         if not self.diploid:
-            raise DualTreeError("Distance module hasn't received a diploid!")
+            ## need to make our own
+            ## determine length of sequences
+            algo = self.cnvtools.run_path_depth_first_search(self.files[0][0])
+            seq = "1" * len(algo.get_paths().next()) ## repeat 1 length times
+            diploid = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([seq,] ,ALPHABET, pseudo_counts=0)
+            diploid = self.cnvtools.bcompile(diploid, acceptor=True)
+            encodedDiploid = self.cnvtools.bdetmin( self.cnvtools.bencode(diploid, DUAL_CODEX, reuse_codex=True) )
+            with open("%s/diploid.bin" % self.working_dir, "wb") as fd:
+                fd.write(encodedDiploid)
+                self.diploid = "diploid" 
+            ##raise DualTreeError("Distance module hasn't received a diploid!")
         
         #######################################################################################################################################
         ## test: build distance matrix directly on PDTs

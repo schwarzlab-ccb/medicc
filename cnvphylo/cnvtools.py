@@ -690,12 +690,16 @@ class CnvToolBox(object):
             self.log.writeln("Diploid is as defined: %s" % diploid)
             return diploid
 
-    def get_sequences(self, infst):
+    def run_path_depth_first_search(self, infst):
         reader = fst.io.OpenFstTextReader(StringIO(self.bprint(infst)))
-
         myfst = reader.create_fst()
         algo = fst.algos.PathDepthFirstSearchNew(myfst)
-    
+        return algo
+
+
+    def get_sequences(self, infst):
+        algo = self.run_path_depth_first_search(infst)
+            
         paths=list()
         for path in algo.get_paths():
             seq = "".join([p.symbol_from for p in path])
