@@ -8,8 +8,8 @@ import os.path
 IS_WINDOWS = os.name=="nt"
 PROJECT_HOME = os.path.split(os.path.realpath(__file__))[0]
 ##FST_DIR = os.path.abspath(PROJECT_HOME + "/../edit_distance_pdt")
-FST_DIR = os.path.abspath(PROJECT_HOME + "/../edit_distance_release_exact")
-##FST_DIR = os.path.abspath(PROJECT_HOME + "/../edit_distance_experimental")
+##FST_DIR = os.path.abspath(PROJECT_HOME + "/../edit_distance_release_exact")
+FST_DIR = os.path.abspath(PROJECT_HOME + "/../edit_distance_experimental")
 BIN_DIR = os.path.abspath(PROJECT_HOME + "/../medicc_binaries/bin")
 
 class CnvBaseConfig(object):

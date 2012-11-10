@@ -1088,10 +1088,10 @@ class ModuleDistancesPDTDirect(object):
         distmat = numpy.zeros((nseqs, nseqs))
         for i in range(nseqs-1):
             for j in range(i+1, nseqs):
-                if i==3 and j==4:
-                    pass
-                shortestPath = self.cnvtools.bdetmin( self.cnvtools.bshortestpath_pdt( self.cnvtools.bmass_intersect_quick_pdt([composed_sequences[i], composed_sequences[j]]) ), rmepsilon=True)
+                shortestPath = self.cnvtools.bdetmin( self.cnvtools.bshortestpath_pdt( self.cnvtools.bmass_intersect_quick_pdt([composed_sequences[i], composed_sequences[j]], detmin=False) ), rmepsilon=True)
+                ##shortestPath = self.cnvtools.bshortestpath_pdt( self.cnvtools.bmass_intersect_quick_pdt([composed_sequences[i], composed_sequences[j]], detmin=False) )
                 val = self.cnvtools.bshortestdistance( shortestPath, reverse=True )[0][1]
+                self.log.writeln("Distance: %.2f" % val)
                 distmat[i,j] = distmat[j,i] = val
     
         self.results.distance_matrix_pairwise = (distmat, self.files[1])

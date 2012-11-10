@@ -53,9 +53,6 @@ def main():
     ##options.no_resolve = False
     options.resolve_with_tree = False
     options.disable_threading = True
-    if options.pdt:
-        cnvtools.FST_DIR = os.path.abspath(PROJECT_HOME + "/../edit_distance_experimental")
-        pass
 
     if len(args) != 2:
         parser.error("incorrect number of arguments")
