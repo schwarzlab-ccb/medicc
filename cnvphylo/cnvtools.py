@@ -591,6 +591,22 @@ class CnvToolBox(object):
             self.log.writeln("failed!")
             raise CnvToolsError(result[1])
 
+    def binvert(self, inputfst):
+        """ inverts the fst """
+        
+        self.log.write("Inverting (%s)...")
+        
+        p=[]
+        p.append(Popen("fstinvert", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=platform.system()!="Windows", shell=platform.system()=="Windows"))
+        result = p[-1].communicate(input=self._input_binary(inputfst))
+        _cleanup(p)
+        if p[-1].returncode == 0:
+            self.log.writeln("done!")
+            return result[0]
+        else:
+            self.log.writeln("failed!")
+            raise CnvToolsError(result[1])
+
     def detmin_sequence(self, filename, determinize=True, minimize=True):
         """ determinizes and minimizes the fsas """
         
