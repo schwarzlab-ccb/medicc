@@ -51,7 +51,6 @@ TREE_FILENAME_FINAL = "tree_final"
 NETWORK_FILENAME_CONSENSUS = "consensus_network"
 
 SYMM_EDIT_DIST_FST = os.path.abspath(FST_DIR + "/ed_symm_nls.bin")
-SYMM_EDIT_DIST_FST = os.path.abspath(FST_DIR + "/test.bin")
 SYMM_EDIT_DIST_FST_XT = os.path.abspath(FST_DIR + "/ed_symm_nls_xt.bin")
 ASYMM_EDIT_DIST_FST_LS = os.path.abspath(FST_DIR + "/ed_asymm_ls.bin")
 ASYMM_EDIT_DIST_FST_NLS = os.path.abspath(FST_DIR + "/ed_asymm_nls.bin")
@@ -433,8 +432,8 @@ class ModuleSequencesAsPushdownAcceptors(object):
         if not fst_name_tuples:
             return
         
-        filenames = fst_name_tuples[0]
-        textFSTs = fst_name_tuples[1]
+        filenames = list(fst_name_tuples[0])
+        textFSTs = list(fst_name_tuples[1])
 
         for filename in filenames:
             output_path = "%s/%s.fst" % (self.working_dir, filename)
@@ -751,8 +750,8 @@ class ModuleDistancesResolveAllelesPDT(object):
             with open("%s/%s_totalCN.bin" % (self.working_dir, self.files[0][idx]), "wb") as fd:
                 fd.write(str(binaries_sum[idx]))
         
-        self.results.sequencesA = (sequencesA, self.files[1]) ## same order as original files
-        self.results.sequencesB = (sequencesB, self.files[1])
+        self.results.sequencesA = (sequencesA, self.files[1][:]) ## same order as original files
+        self.results.sequencesB = (sequencesB, self.files[1][:])
     
         ## step 4: run the algorithm
         distancesA = self.aligner_symm.align_pairwise(sequencesA)
@@ -1128,6 +1127,8 @@ class ModuleAncestorsPerAllele(object):
             #                                            self.distance_matrix_pairwise[1], logger=self.log)
             #self.cnvtools.write_tree_files(neighbour.tree, NJ_TREE_BASENAME, output_dir = self.results_dir)
             #self.tree = neighbour.tree
+            ## determine length of sequences
+            
             raise DualTreeError("No tree reconstructed! Can't infer ancestors!")
         
         self.log.writeln("######### BEGIN Ancestor reconstruction ############")
@@ -1319,7 +1320,7 @@ class ModuleAncestorsPerAllele(object):
         ## main reconstruction routine starts here
         input_tree = Bio.Phylo.BaseTree.copy.deepcopy(tree)
         tmpsearch = [c for c in input_tree.find_clades(name=self.diploid)]
-        if len(tmpsearch) == 0:
+        if len(tmpsearch) == 0: ## no diploid, make our own
             self.log.writeln("ERROR: no diploid root found!")
             sys.exit(1)
         else:

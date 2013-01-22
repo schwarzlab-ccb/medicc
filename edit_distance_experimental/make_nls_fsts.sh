@@ -9,7 +9,7 @@ fst_multicmd.py -c fstcompose -r 4 ed_asymm_nls_step1.bin -ms > ed_asymm_nls.bin
 
 #../medicc_binaries/bin/productfst ed_asymm_nls.bin > ed_asymm_dual.bin
 
-fstinvert ed_asymm_nls.bin | fstarcsort --sort_type="ilabel" | fstcompose ed_asymm_nls.bin - > ed_symm_nls_large.bin
+fstinvert ed_asymm_nls.bin | fstarcsort --sort_type="olabel" | fstcompose - ed_asymm_nls.bin > ed_symm_nls_large.bin
 #fstencode_and_minimize.sh ed_symm_nls_large.bin > ed_symm_nls.bin
 cp ed_symm_nls_large.bin ed_symm_nls.bin
 

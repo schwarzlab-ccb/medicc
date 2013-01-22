@@ -75,7 +75,7 @@ def main():
     
     
     with open(desc_file, "r") as fd_desc:
-        path = os.path.abspath(os.path.dirname(desc_file))           
+        path = os.path.abspath(os.path.dirname(desc_file))
         lines = fd_desc.read().strip().splitlines()
         
         cnvdata = list()
