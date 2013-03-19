@@ -96,7 +96,7 @@ class DualTreeFactory(object):
                           default = False, help = "don't resolve alleles, work with ambigous acceptors, implies -s")
         parser.add_option("-t", "--total", action="store_true", dest = "no_resolve_total",
                           default = False, help = "don't resolve alleles, using total CN instead, implies -s")
-        parser.add_option("-p", "--pdt", action="store_true", dest = "pdt", default=False, help = "resolve alleles using pushdown transducers (EXPERIMENTAL)")
+        parser.add_option("-p", "--no-pdt", action="store_false", dest = "pdt", default=True, help = "don't resolve alleles using pushdown transducers.")
         ##parser.add_option("", "--resolve-with-tree", action="store_true", dest = "resolve_with_tree",
         ##                  default = False, help = "resolve alleles while building the tree")
         ##parser.add_option("", "--disable-threading", action="store_true", dest = "disable_threading",

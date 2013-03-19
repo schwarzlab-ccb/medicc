@@ -594,7 +594,7 @@ class CnvToolBox(object):
     def binvert(self, inputfst):
         """ inverts the fst """
         
-        self.log.write("Inverting (%s)...")
+        self.log.write("Inverting...")
         
         p=[]
         p.append(Popen("fstinvert", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=platform.system()!="Windows", shell=platform.system()=="Windows"))
