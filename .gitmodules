@@ -1,0 +1,3 @@
+[submodule "lib/fstframework"]
+	path = lib/fstframework
+	url = git@bitbucket.org:rfs/fstframework.git

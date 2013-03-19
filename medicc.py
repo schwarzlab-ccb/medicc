@@ -18,6 +18,8 @@ Empty lines are ignore at the beginning and end of the file only.
 '''
 
 import sys
+sys.path.append("lib/fstframework")
+
 from optparse import OptionParser
 from commons.tools import log
 import os
