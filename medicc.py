@@ -47,15 +47,6 @@ def main():
 
     (options, args) = parser.parse_args()
     
-    ## set values for disabled options
-    options.fuzzy = False
-    options.threads = 1
-    options.alleles_fixed = False
-    options.alt_recon = False
-    ##options.no_resolve = False
-    options.resolve_with_tree = False
-    options.disable_threading = True
-
     if len(args) != 2:
         parser.error("incorrect number of arguments")
     
@@ -90,7 +81,7 @@ def main():
             cnvdata.append((label, major_cn, minor_cn))
 
     ##options.verbose=False
-    app = DualTreeMultichromeApp(cnvdata, output_dir, options)
+    app = MEDICCApp(cnvdata, output_dir, options)
     app.run()
 
 

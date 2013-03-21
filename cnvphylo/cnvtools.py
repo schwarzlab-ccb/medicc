@@ -52,15 +52,15 @@ COMMAND_OPTIONS = [COMMAND_COMPOSE, COMMAND_INTERSECT, COMMAND_UNION, COMMAND_PD
 class CnvToolBox(object):
     """ Toolbox next version for doing lots of basic things with CNV FSTs """
     
-    def __init__(self, configuration, logger=None):
+    def __init__(self, workingDir, configuration, logger=None):
         """ constructor """
         if not isinstance(configuration, CnvBaseConfig):
-            print "Need configuration object of class CnvBaseConfig"
-            sys.exit(1)
+            raise CnvToolsError("Need configuration object of class CnvBaseConfig")
             
         self.config = configuration
+        self.workingDir = workingDir
         if logger==None:
-            self.log = Log(is_logging=(self.config.verbosity>0))
+            self.log = Log(is_logging=True)
         else:
             self.log = logger
 
@@ -96,9 +96,9 @@ class CnvToolBox(object):
                 p = []
                 
                 if os.path.dirname(file1)=="":
-                    file1 = "%s/%s.bin" % (self.config.working_dir, file1) 
+                    file1 = "%s/%s.bin" % (self.workingDir, file1) 
                 if os.path.dirname(file2)=="":
-                    file2 = "%s/%s.bin" % (self.config.working_dir, file2)
+                    file2 = "%s/%s.bin" % (self.workingDir, file2)
                     
                 #self.log.writeln("Joining " + file1 + " and " + file2) 
 
@@ -183,7 +183,7 @@ class CnvToolBox(object):
         
         filename = self.bmulticommand(COMMAND_INTERSECT, inputfsts, prune_weight, prune_level, 
                                       detmin=detmin, sort=SORT_FIRST, return_filename=True )
-        shutil.move(filename, "%s/%s.bin" % (self.config.working_dir, intersect_filename))
+        shutil.move(filename, "%s/%s.bin" % (self.workingDir, intersect_filename))
         
         
     def write_sequence_logo(self, count_matrix, alphabet, fout, name="Profile Logo"):
@@ -237,7 +237,7 @@ class CnvToolBox(object):
                 fsa = str(FSTFactory.create_fixed_length_hmm_from_sequences([seq,], self.config.alphabet, 
                             pseudo_counts = 0, semiring = Fst.Semiring.LOG, to_lower = to_lower))
         
-                output_path = "%s/%s.fst" % (self.config.working_dir, filename)
+                output_path = "%s/%s.fst" % (self.workingDir, filename)
                 if os.path.exists(output_path):
                     self.log.writeln("Warning! File %s.fst already exists! Replacing..." % filename)
                 
@@ -275,7 +275,7 @@ class CnvToolBox(object):
             fsa = str(FSTFactory.create_fixed_length_hmm_from_sequences(selected_sequences, self.config.alphabet, 
                         pseudo_counts = 0, semiring = Fst.Semiring.LOG, to_lower = to_lower))
     
-            output_path = "%s/%s.fst" % (self.config.working_dir, filename)
+            output_path = "%s/%s.fst" % (self.workingDir, filename)
             if os.path.exists(output_path):
                 self.log.writeln("Warning! File %s.fst already exists! Replacing..." % filename)
             
@@ -299,9 +299,9 @@ class CnvToolBox(object):
                            % (self.config.symbol_file, 
                               self.config.symbol_file,
                               "--acceptor" if acceptors else "", 
-                              self.config.working_dir, 
+                              self.workingDir, 
                               filename, 
-                              self.config.working_dir, filename), posix=not IS_WINDOWS), shell=platform.system()=="Windows")
+                              self.workingDir, filename), posix=not IS_WINDOWS), shell=platform.system()=="Windows")
             except CalledProcessError as cpe:
                 raise CnvToolsError(cpe.errmsg)
         self.log.writeln("done!")
@@ -321,10 +321,10 @@ class CnvToolBox(object):
                           "--encode_weights" if encode_weights and not decode else "",
                           "--encode_reuse" if reuse_codex and not decode else "",
                           "--decode" if decode else "",                          
-                          self.config.working_dir, 
+                          self.workingDir, 
                           filename,
                           codex,
-                          self.config.working_dir, 
+                          self.workingDir, 
                           encode_filename), posix=not IS_WINDOWS), shell=platform.system()=="Windows")
         except CalledProcessError as cpe:
             raise CnvToolsError(cpe.errmsg)
@@ -486,11 +486,11 @@ class CnvToolBox(object):
         compose_name = fst1 + "_o_" + fst2
         
         p=[]
-        p.append(Popen(shlex.split("fstarcsort --sort_type='olabel' %s/%s.bin" % (self.config.working_dir, fst1), posix=not IS_WINDOWS),
+        p.append(Popen(shlex.split("fstarcsort --sort_type='olabel' %s/%s.bin" % (self.workingDir, fst1), posix=not IS_WINDOWS),
                                    stdout = subprocess.PIPE, shell=platform.system()=="Windows"))
         p.append(Popen(shlex.split("fstcompose - %s/%s.bin %s/%s.bin" % 
-                                   (self.config.working_dir, fst2,
-                                    self.config.working_dir, compose_name), posix=not IS_WINDOWS),
+                                   (self.workingDir, fst2,
+                                    self.workingDir, compose_name), posix=not IS_WINDOWS),
                                    stdin = p[-1].stdout, stderr=subprocess.PIPE, shell=platform.system()=="Windows"))
         result = p[-1].communicate()
         _cleanup(p)
@@ -513,9 +513,9 @@ class CnvToolBox(object):
         try:
             subprocess.check_call(shlex.split("fstproject %s %s/%s.bin %s/%s.bin"
                        % ("--project_output" if to_output else "", 
-                          self.config.working_dir, 
+                          self.workingDir, 
                           filename,
-                          self.config.working_dir, 
+                          self.workingDir, 
                           project_filename), posix=not IS_WINDOWS), shell=platform.system()=="Windows")
         except CalledProcessError as cpe:
             raise CnvToolsError(cpe.errmsg)
@@ -615,14 +615,14 @@ class CnvToolBox(object):
         try:
             p=[]
             if determinize: 
-                p.append(Popen(shlex.split("fstdeterminize %s/%s.bin" % (self.config.working_dir, filename), posix=not IS_WINDOWS), 
+                p.append(Popen(shlex.split("fstdeterminize %s/%s.bin" % (self.workingDir, filename), posix=not IS_WINDOWS), 
                                stdout=subprocess.PIPE, shell=platform.system()=="Windows"))
             if minimize:
                 p.append(Popen(shlex.split("fstminimize", posix=not IS_WINDOWS), stdout=subprocess.PIPE, stdin=p[-1].stdout, shell=platform.system()=="Windows"))
             
             binary = p[-1].communicate()[0]
             _cleanup(p)
-            with open("%s/%s.bin" % (self.config.working_dir, detmin_filename), "wb") as fd:
+            with open("%s/%s.bin" % (self.workingDir, detmin_filename), "wb") as fd:
                 fd.write(binary)
                 
         except CalledProcessError as cpe:
@@ -695,8 +695,8 @@ class CnvToolBox(object):
             raise CnvToolsError(result[1])
 
     def identify_diploid(self, diploid):
-        if not os.path.exists("%s/%s.bin" % (self.config.working_dir, diploid)):
-            candidates = glob.glob("%s/*diploid*fst*" % self.config.working_dir)
+        if not os.path.exists("%s/%s.bin" % (self.workingDir, diploid)):
+            candidates = glob.glob("%s/*diploid*fst*" % self.workingDir)
             if len(candidates) == 0:
                 raise CnvToolsError("No diploid found and nothing looked like one (filename should contain 'diploid')!")
             else:
@@ -736,7 +736,7 @@ class CnvToolBox(object):
                     with open(param, "rb") as fd:
                         result = fd.read()
                 else: ## could be a filename
-                    path = "%s/%s.bin" % (self.config.working_dir, param)
+                    path = "%s/%s.bin" % (self.workingDir, param)
                     if os.path.exists(path): ## let's see if it exists now...
                         with open(path, "rb") as fd:
                             result = fd.read()
@@ -757,7 +757,7 @@ class CnvToolBox(object):
                 if os.path.exists(param): ## is absolute or relative path
                     filename = param
                 else: ## could be a filename
-                    path = "%s/%s.bin" % (self.config.working_dir, param)
+                    path = "%s/%s.bin" % (self.workingDir, param)
                     if os.path.exists(path): ## let's see if it exists now...
                         filename = path
             except TypeError: ## probably a binary fst
@@ -769,7 +769,7 @@ class CnvToolBox(object):
         
     def write_tree_files(self, tree, filename, output_dir=None, write_newick=True, 
                          write_nexus=False, write_xml=True, write_drawing=True, write_picture=True):
-        outdir = output_dir if output_dir else self.config.working_dir
+        outdir = output_dir if output_dir else self.workingDir
         if write_xml:
             with open("%s/%s.xml" % ( outdir , filename), "w") as fd:
                 Phylo.write(tree, fd, "phyloxml")
@@ -840,30 +840,30 @@ class CnvToolBox(object):
 class CNVAligner(object):
     """ Toolbox next version for doing lots of basic things with CNV FSTs """
     
-    def __init__(self, configuration, path_to_alignment_fst, logger=None):
+    def __init__(self, workingDir, configuration, path_to_alignment_fst, logger=None):
         """ constructor """
         if not isinstance(configuration, CnvBaseConfig):
-            print "Need configuration object of class CnvBaseConfig"
-            sys.exit(1)
+            raise CnvToolsError("Need configuration object of class CnvBaseConfig")
             
         self.config = configuration
         self.fstpath = path_to_alignment_fst
         if logger==None:
-            self.log = Log(is_logging=(self.config.verbosity>0))
+            self.log = Log(is_logging=True)
         else:
             self.log = logger
-        self.cnvtools = CnvToolBox(configuration, logger=self.log)
+        self.cnvtools = CnvToolBox(workingDir, configuration, logger=self.log)
+        self.workingDir = workingDir
     
     def project(self, filename, detweight=-1, minimize = True, lazy = False, from_right=False, project=True, rmweights=False):
         """ composes the given sequence with the aligner and projects to output (unless project=false)"""
         
         self.log.write("Composing " + filename + " with aligner " + self.fstpath + "...")
         if not os.path.isabs(filename):
-            composed_filename = self.config.working_dir + "/" + filename + "_edit.bin"
+            composed_filename = self.workingDir + "/" + filename + "_edit.bin"
         else:
             composed_filename = filename + "_edit.bin"
         
-        if not lazy or not os.path.exists(self.config.working_dir + "/" + composed_filename + ".bin"):
+        if not lazy or not os.path.exists(self.workingDir + "/" + composed_filename + ".bin"):
             p = []  
             if not from_right: ## build SEQ o ED, project to output
                 p.append( Popen(shlex.split("fstarcsort --sort_type='olabel' %s" 
@@ -919,7 +919,7 @@ class CNVAligner(object):
         
         self.log.write("Composing " + filename + " with aligner " + self.fstpath + "...")
         if not os.path.isabs(filename):
-            composed_filename = self.config.working_dir + "/" + filename + "_edit.bin"
+            composed_filename = self.workingDir + "/" + filename + "_edit.bin"
         else:
             composed_filename = filename + "_edit.bin"
         
@@ -1101,13 +1101,13 @@ class CNVAligner(object):
         
         self.log.write("Composing with aligner...")
         p=[]
-        p.append(Popen(shlex.split("fstarcsort --sort_type='olabel' %s/%s.bin" % (self.config.working_dir, source), posix=not IS_WINDOWS), 
+        p.append(Popen(shlex.split("fstarcsort --sort_type='olabel' %s/%s.bin" % (self.workingDir, source), posix=not IS_WINDOWS), 
                    stdout=subprocess.PIPE, stderr = subprocess.PIPE, shell=platform.system()=="Windows"))
         p.append(Popen(shlex.split("fstcompose - %s" % self.fstpath, posix=not IS_WINDOWS), 
                    stdin = p[-1].stdout, stdout=subprocess.PIPE, stderr = subprocess.PIPE, shell=platform.system()=="Windows"))
         p.append(Popen(shlex.split("fstarcsort --sort_type='olabel'", posix=not IS_WINDOWS), 
                    stdin = p[-1].stdout, stdout=subprocess.PIPE, stderr = subprocess.PIPE, shell=platform.system()=="Windows"))
-        p.append(Popen(shlex.split("fstcompose - %s/%s.bin" % (self.config.working_dir, target), posix=not IS_WINDOWS), 
+        p.append(Popen(shlex.split("fstcompose - %s/%s.bin" % (self.workingDir, target), posix=not IS_WINDOWS), 
                    stdin = p[-1].stdout, stdout=subprocess.PIPE, stderr = subprocess.PIPE, shell=platform.system()=="Windows"))
         
         result = p[-1].communicate()

@@ -10,6 +10,7 @@ import Bio.SeqIO
 import fst
 import fst.factory
 import fst.io
+import fst.openfst
 from fst.fst import *
 import os
 from subprocess import Popen, CalledProcessError
@@ -40,6 +41,7 @@ DISTANCE_FILENAME_ADDITIVE = "additive.dist"
 DISTANCE_FILENAME_ADDITIVE_SUMMED = "additive_summed.dist"
 DISTANCE_FILENAME_FINAL = "tree_final.dist"
 NJ_TREE_BASENAME = "tree_nj"
+FITCH_TREE_BASENAME = "tree_fitch"
 DIPLOID_NAME = "diploid"
 TREE_FILENAME_A = "tree_A"
 TREE_FILENAME_B = "tree_B"
@@ -80,33 +82,18 @@ class DualTreeFactory(object):
                           metavar="FORMAT", help=format_help)
         parser.add_option("-s", "--short", action = "store_true", dest = "short",
                           default = False, help = "don't reconstruct ancestors, tree only")
-        ##parser.add_option("-z", "--fuzzy", action = "store_true", dest = "fuzzy",
-        ##                  default = False, help = "treat breakpoints as fuzzy (shift one to the left and right)")
-        ##parser.add_option("-e", "--threads", action = "store", type="int", dest = "threads",
-        ##                  default = 1, help = "number of concurrent threads to start (default = 1)")
         parser.add_option("-d", "--diploid_name", action = "store", type="string", dest = "diploid_name",
                           default = DIPLOID_NAME, help = "name of the diploid file (defaults to 'diploid')")
-        parser.add_option("-r", "--search-radius", action = "store", type="float", dest = "search_radius",
-                          default = 1.0, help = "max search radius when resolving alleles (defaults to 1.0)")
-        #parser.add_option("", "--fixed-alleles", action = "store_true", dest = "alleles_fixed",
-        #                  default = False, help = "assume the minor and major files are already the alleles")
-        ##parser.add_option("", "--alt-recon", action="store_true", dest = "alt_recon",
-        ##                  default = False, help = "use alternative ancestor reconstruction routine")
-        parser.add_option("", "--no-resolve", action="store_true", dest = "no_resolve",
+        parser.add_option("-n", "--no-resolve", action="store_true", dest = "no_resolve",
                           default = False, help = "don't resolve alleles, work with ambigous acceptors, implies -s")
         parser.add_option("-t", "--total", action="store_true", dest = "no_resolve_total",
                           default = False, help = "don't resolve alleles, using total CN instead, implies -s")
-        parser.add_option("-p", "--no-pdt", action="store_false", dest = "pdt", default=True, help = "don't resolve alleles using pushdown transducers.")
-        ##parser.add_option("", "--resolve-with-tree", action="store_true", dest = "resolve_with_tree",
-        ##                  default = False, help = "resolve alleles while building the tree")
-        ##parser.add_option("", "--disable-threading", action="store_true", dest = "disable_threading",
-        ##                  default = False, help = "disable threading altogether")
         parser.add_option("-c", "--assume-clock", action="store_true", dest = "assume_clock",
-                          default = False, help = "assume molecular clock (where possible)")
+                          default = False, help = "assume molecular clock (Fitch Margoliash only)")
         parser.add_option("","--ancestor-only", action="store_true", dest="ancestor_only",
                           default=False, help = "reconstruct ancestors only (needs full directory tree from previous -s run)")
-        
-
+        parser.add_option("-j", "--neighbour-joining", action="store_true", dest = "use_nj",
+                          default = False, help = "use neighbor joining for tree reconstruction instead of Fitch Margoliash (disables clock)")
         
         return parser
     
@@ -117,45 +104,37 @@ class DualTreeFactory(object):
         # choose correct sequence module
         if not options.ancestor_only:
             if options.no_resolve_total:
-                algo.sequence_module = ModuleSequencesAsSumOfMajorAndMinor(algo, options.input_format, options.diploid_name)
+                algo.sequenceModule = ModuleSequencesAsSumOfMajorAndMinor(algo, options.input_format, options.diploid_name)
                 options.short = True
-            elif options.pdt:
-                algo.sequence_module = ModuleSequencesAsPushdownAcceptors(algo, options.input_format, options.diploid_name)
             else:
-                algo.sequence_module = ModuleSequencesAsDualAcceptors(algo, options.input_format, options.fuzzy, options.diploid_name)
+                algo.sequenceModule = ModuleSequencesAsPushdownAcceptors(algo, options.input_format, options.diploid_name)
         
             ## choose correct distance module
             if options.no_resolve_total:
-                algo.distance_module = ModuleDistancesTotalCN(algo)
+                algo.distanceModule = ModuleDistancesTotalCN(algo)
             elif options.no_resolve:
                 options.short = True ## always implies short
-                if not options.pdt:
-                    algo.distance_module = ModuleDistancesDualDirect(algo)
-                else:
-                    algo.distance_module = ModuleDistancesPDTDirect(algo)
-            elif options.resolve_with_tree:
-                raise DualTreeError("Resolve with tree not implemented yet.")
+                algo.distanceModule = ModuleDistancesPDTDirect(algo)
             else: ## resolve and compute distances
-                if options.pdt:
-                    algo.distance_module = ModuleDistancesResolveAllelesPDT(algo)
-                else:
-                    algo.distance_module = ModuleDistancesResolveAlleles(algo, options.search_radius)
+                algo.distanceModule = ModuleDistancesResolveAllelesPDT(algo)
 
-        ## there is only one tree module currently
-        algo.tree_module = ModuleTreeNeighbourJoining(algo)
+        if options.use_nj:
+            algo.treeModule = ModuleTreeNeighbourJoining(algo)
+        else:
+            algo.treeModule = ModuleTreeFitchMargoliash(algo, options.assume_clock)
         
         ## choose correct ancestor module
         if not options.short:
-            algo.ancestor_module = ModuleAncestorsPerAllele(algo, options.alt_recon)
+            algo.ancestorModule = ModuleAncestorsPerAllele(algo, False)
         
         return algo
         
      
     
-class DualTreeApp(object):
+class MEDICCApp(object):
     """ Main application class for tree inference """
     
-    def __init__(self, major_cn_file, minor_cn_file, output_dir, options, logger=None):
+    def __init__(self, cnvfiles, outputDir, options, logger=None):
         """ constructor """
         
         if logger:
@@ -163,58 +142,34 @@ class DualTreeApp(object):
         else:
             self.log = commons.tools.log.Log(is_logging=options.verbose)
         
-        workDir = output_dir + "/" + WORKING_SUBDIR
-        resultsDir = output_dir
-
-        if not os.path.exists(resultsDir):
-            self.log.writeln("Creating %s" % resultsDir)
-            os.mkdir(resultsDir)
+        if not os.path.exists(outputDir):
+            self.log.writeln("Creating %s" % outputDir)
+            os.mkdir(outputDir)
                  
-        if not os.path.exists(workDir):
-            os.mkdir(workDir)
-
-        
-        config = cnvphylo.CnvBaseConfig(working_dir=workDir, 
-                                    cnv_symbol_file = CNV_SYMBOLS_FILE, 
-                                    verbosity = int(options.verbose),
+       
+        self.config = cnvphylo.CnvBaseConfig(cnv_symbol_file = CNV_SYMBOLS_FILE, 
                                     alphabet = ALPHABET,
                                     pdt_parens_file=PDT_PARENS_FILE)
                 
-        self.cnvtools = cnvphylo.cnvtools.CnvToolBox(config, logger=logger)
+        #self.cnvtools = cnvphylo.cnvtools.CnvToolBox(config, logger=logger)
         
-        self.aligner_symm = CNVAligner(config, SYMM_EDIT_DIST_FST, logger=self.log)
-        self.aligner_symm_xt = CNVAligner(config, SYMM_EDIT_DIST_FST_XT, logger=self.log)
-        self.aligner_asymm_ls = CNVAligner(config, ASYMM_EDIT_DIST_FST_LS, logger=self.log)
-        self.aligner_asymm_nls = CNVAligner(config, ASYMM_EDIT_DIST_FST_NLS, logger=self.log)
-        self.aligner_dual_symm = CNVAligner(config, DUAL_SYMM_EDIT_DIST_FST, logger=self.log)
-        self.aligner_dual_asymm = CNVAligner(config, DUAL_ASYMM_EDIT_DIST_FST, logger=self.log)
+        #self.aligner_symm = CNVAligner(config, SYMM_EDIT_DIST_FST, logger=self.log)
+        #self.aligner_symm_xt = CNVAligner(config, SYMM_EDIT_DIST_FST_XT, logger=self.log)
+        #self.aligner_asymm_ls = CNVAligner(config, ASYMM_EDIT_DIST_FST_LS, logger=self.log)
+        #self.aligner_asymm_nls = CNVAligner(config, ASYMM_EDIT_DIST_FST_NLS, logger=self.log)
+        #self.aligner_dual_symm = CNVAligner(config, DUAL_SYMM_EDIT_DIST_FST, logger=self.log)
+        #self.aligner_dual_asymm = CNVAligner(config, DUAL_ASYMM_EDIT_DIST_FST, logger=self.log)
         
         self.options = options
-        self.major_cn_file = major_cn_file
-        self.minor_cn_file = minor_cn_file
-        self.working_dir = workDir
-        self.results_dir = resultsDir
+        self.cnvfiles = cnvfiles ## 3-tuple (name, major_filename, minor_filename)
+        self.outputDir = outputDir
         
         self.algorithm = DualTreeFactory.create_reconstruction_algorithm(self, self.options)
 
     def run(self):
         """ main application routine """
         
-        self.run_distance_computation()
-        self.run_tree_inference()
-        self.run_ancestor_computation()
-
-    def run_distance_computation(self):
-        self.algorithm.compile_sequences()
-        self.algorithm.compute_distances()
-    
-    def run_tree_inference(self):
-        self.algorithm.infer_tree()
-        
-    def run_ancestor_computation(self, tree=None):
-        if tree:
-            self.algorithm.computation_results.tree = tree ## plug in tree object
-        self.algorithm.infer_ancestors()
+        self.algorithm.run()
     
 
 class ReconstructionAlgorithm(object):
@@ -223,23 +178,59 @@ class ReconstructionAlgorithm(object):
     * distance computation (and allele resolving) module 
             (choices are "individual alleles", "direct from dual", "direct from major/minor")
     * ancestor inference module (choices are "from individual alleles") """
-    class ComputationResults(object):
-        def __init__(self):
-            self.files = None
-            self.diploid = None
-            self.sequencesA = None
-            self.sequencesB = None
-            self.distance_matrix_pairwise = None
-            self.tree = None ## tree created from distance matrix
-            self.final_tree = None ## tree after ancestor reconstruction
         
     def __init__(self, app, sequence_module = None, distance_module = None, tree_module = None, ancestor_module = None):
         self.app = app
-        self.computation_results = self.ComputationResults()
-        self.sequence_module = sequence_module
-        self.distance_module = distance_module
-        self.tree_module = tree_module
-        self.ancestor_module = ancestor_module
+        self.sequenceModule = sequence_module
+        self.distanceModule = distance_module
+        self.treeModule = tree_module
+        self.ancestorModule = ancestor_module
+        self.cnvtoolbox = cnvtools.CnvToolBox(self.app.outputDir, self.app.config, self.app.log)
+
+    def run(self):
+        ReconStruct = collections.namedtuple('ReconStruct', 'chr distmat labels diploid seqA seqB')
+        results = []
+        for chr, major, minor in self.app.cnvfiles:
+            workingDir = self.app.outputDir + "/" + chr
+            ## compile for each chr
+            filenames, labels, diploid = self.sequenceModule.run(major, minor, workingDir)
+            ## distances for each chr
+            distmat, seqA, seqB = self.distanceModule.run(filenames, labels, diploid, workingDir)
+            results.append(ReconStruct(chr, distmat, labels, diploid, seqA, seqB))
+
+        ## sum distances into one distance matrix
+        distmat, labels = self._sum_pairwise_distances([(rs.distmat, rs.labels) for rs in results])
+        with open("%s/%s" % (self.app.outputDir, DISTANCE_FILENAME_PAIRWISE_SUMMED), "w") as fd_dist:
+            fd_dist.writelines( cnvphylo.biotools.to_phylip_format(distmat, labels, sort=True) )
+
+        ## build first tree
+        tree = self.treeModule.run(distmat, labels, self.app.outputDir)
+
+        ## optional global additional stuff
+        pass
+        
+        ## optional additional stuff for each chr
+        pass
+
+        ## build second tree
+        pass
+
+        ## ancestors for each chr
+        chromosome_trees = []
+        for rs in results:
+            workingDir = self.app.outputDir + "/" + rs.chr
+            chromosome_trees.append(self.ancestorModule.run(tree, (rs.seqA, rs.labels), (rs.seqB, rs.labels), rs.diploid, workingDir))
+
+        ## once finished combine the individual trees into a big final tree
+        combined_tree = TreeTools.combine_trees(*chromosome_trees)
+        if combined_tree:
+            self.cnvtoolbox.write_tree_files(combined_tree, TREE_FILENAME_FINAL, self.app.outputDir)
+
+            ## also write the additive distance matrix from this tree        
+            combined_dist_mat, combined_dist_labels = TreeTools.to_distance_matrix(combined_tree, sort=True)
+            with open("%s/%s" % (self.app.outputDir, DISTANCE_FILENAME_FINAL), "w") as fdout:
+                fdout.writelines(cnvphylo.biotools.to_phylip_format(combined_dist_mat, combined_dist_labels, sort=False))
+
 
     def compile_sequences(self):
         if not self.sequence_module: return
@@ -275,125 +266,24 @@ class ReconstructionAlgorithm(object):
         except AttributeError:
             raise DualTreeError("Can't run ancestor module, is of type:" + type(self.ancestor_module).__name__)
             
-
-class ModuleSequencesAsDualAcceptors(object):
-    """ Sequence module that compiles sequences as dual acceptors """
-    def __init__(self, container, input_format, make_fuzzy, diploid):
-        ## input
-        self.major_cn_file = container.app.major_cn_file
-        self.minor_cn_file = container.app.minor_cn_file
+    def _sum_pairwise_distances(self, distances):
+        """ sums the individual distance matrices into a big one """
         
-        ## output
-        self.results = container.computation_results
-                
-        ## environment
-        self.working_dir = container.app.working_dir
-        
-        ## options
-        self.input_format = input_format
-        self.fuzzy = make_fuzzy
-        self.diploid = diploid
-        
-        ## tools
-        self.cnvtools = container.app.cnvtools
-        self.log = container.app.log
-
-
-    def run(self):    
-        ## step 1: turn major and minor CN files into combined FSAs
-        fst_name_tuples = zip(*self._create_fsas_from_cn_files())
-
-        if not fst_name_tuples:
+        if len(distances) == 0:
+            self.log.writeln("Warning: No distances computed.")
             return
         
-        filenames = fst_name_tuples[0]
-        textFSTs = fst_name_tuples[1]
+        distmats, labels = zip(*distances)
 
-        for filename in filenames:
-            output_path = "%s/%s.fst" % (self.working_dir, filename)
-            if os.path.exists(output_path):
-                self.log.writeln("Warning! File %s.fst already exists! Replacing..." % filename)
-            with open(output_path, "w") as fd_out:
-                fd_out.write(str(textFSTs[filenames.index(filename)]))
+        labels_agree = [labels[i] == labels[i+1] for i in range(len(labels)-1)] ## if only one chromosome, all([]) is still True
 
-        ## step 1b: identify the diploid
-        try:
-            self.results.diploid = self.cnvtools.identify_diploid(self.diploid)
-        except CnvToolsError as ex:
-            self.results.diploid = None
-            self.log.writeln("Warning: " + ex.message)        
+        if all(labels_agree):
+            total_distance = numpy.sum(distmats, 0)
+        else:
+            raise DualTreeError("ERROR: Matrix labels do not agree!")
         
-        ## step 2: compile the FSAs
-        binaryFSTs = [self.cnvtools.bcompile(f, acceptor=False) for f in textFSTs]
+        return (total_distance, labels[0])
 
-        ## step 3a: encode, determinize and minimize the FSTs
-        encodedFSTs = [self.cnvtools.bdetmin( self.cnvtools.bencode(f, DUAL_CODEX, reuse_codex=True) ) for f in binaryFSTs]
-
-        for i in range(0, len(filenames)):
-            with open("%s/%s.bin" % (self.working_dir, filenames[i]), "wb") as fd_bin:
-                fd_bin.write(encodedFSTs[i])
-
-        self.results.files = (filenames, filenames)
-                
-    def _create_fsas_from_cn_files(self):
-        """ turns the major and minor cn files into our flipping fsts.
-        Returns a list of (filename, fstobject) tuples """
-        
-        textFSTs = list()
-        
-        with open(self.major_cn_file, "r") as fd_major:
-            seqs_major = [record for record in Bio.SeqIO.parse(fd_major, self.input_format)]
-            idx_major = [s.id for s in seqs_major]
-            
-        with open(self.minor_cn_file, "r") as fd_minor:
-            seqs_minor = [record for record in Bio.SeqIO.parse(fd_minor, self.input_format)]
-            idx_minor = [s.id for s in seqs_minor]
-
-        if len(list(set(idx_major))) != len(idx_major):
-            raise DualTreeError("FATAL: sequence ids not unique (in major cn file). Exiting.")
-
-        if len(list(set(idx_minor))) != len(idx_minor):
-            raise DualTreeError("FATAL: sequence ids not unique (in minor cn file). Exiting.")
-        
-        if sum([seqid not in idx_minor for seqid in idx_major]): ## list not identical
-            raise DualTreeError("FATAL: sequence identifiers differ in major and minor cn files. Exiting.")
-        
-        for cur_major in seqs_major:
-            cur_minor = seqs_minor[idx_minor.index(cur_major.id)]
-            
-            ## create FST and add states as many as sequence long + 1
-            myfst = fst.fst.Fst()
-            myfst.add_state(is_final=False)
-            myfst.add_states(len(cur_major.seq), is_final=False)
-            myfst.states[-1].is_final=True
-            
-            ## add transitions, input symbol is the major CN, output symbol the minor
-            ## if major and minor are not identical add a flipped transition as well
-            seqlen = len(cur_major.seq)
-            is_chrbreak = numpy.repeat(False, seqlen)
-            for i in range(0, seqlen):
-                if cur_major.seq[i]=='X': is_chrbreak[i] = True
-                
-            for i in range(0, seqlen):
-                ilabel = cur_major.seq[i]
-                olabel = cur_minor.seq[i]
-                
-                myfst.add_transition((i, i+1, ilabel, olabel, 0))
-                
-                if self.fuzzy and not is_chrbreak[i]: ## add same transition one to the left and one to the right
-                    if i > 0 and not is_chrbreak[i-1]: myfst.add_transition((i-1, i, ilabel, olabel, 0.1))
-                    if i < (len(cur_major.seq)-1) and not is_chrbreak[i+1]: myfst.add_transition((i+1, i+2, ilabel, olabel, 0))
-                
-                if ilabel != olabel: ## add flipped transition as well
-                    myfst.add_transition((i, i+1, olabel, ilabel, 0))
-                    if self.fuzzy and not is_chrbreak[i]: ## add same transition one to the left and one to the right
-                        if i > 0 and not is_chrbreak[i-1]: myfst.add_transition((i-1, i, olabel, ilabel, 0.1))
-                        if i < (len(cur_major.seq)-1) and not is_chrbreak[i+1]: myfst.add_transition((i+1, i+2, olabel, ilabel, 0))
-
-            label = cur_major.id.replace("/", "_") ## filenames mustn't contain "/"            
-            textFSTs.append((label, myfst))
-                
-        return textFSTs
 
 class ModuleSequencesAsPushdownAcceptors(object):
     PAREN1_OPEN = "("
@@ -405,29 +295,23 @@ class ModuleSequencesAsPushdownAcceptors(object):
     SEPARATOR = "X"
 
     """ Sequence module that compiles sequences as PDTs """
-    def __init__(self, container, input_format, diploid):
-        ## input
-        self.major_cn_file = container.app.major_cn_file
-        self.minor_cn_file = container.app.minor_cn_file
-        
-        ## output
-        self.results = container.computation_results
-                
-        ## environment
-        self.working_dir = container.app.working_dir
-        
+    def __init__(self, parent, input_format, diploid):
+        self.parent = parent
+
         ## options
         self.input_format = input_format
         self.diploid = diploid
         
         ## tools
-        self.cnvtools = container.app.cnvtools
-        self.log = container.app.log
+        self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
+        self.log = self.parent.app.log
 
 
-    def run(self):    
+    def run(self, majorFilename, minorFilename, workingDir):    
+        cnvtoolbox = cnvtools.CnvToolBox(workingDir, self.parent.app.config, self.log)
+
         ## step 1: turn major and minor CN files into combined FSAs
-        fst_name_tuples = zip(*self._create_pdts_from_cn_files())
+        fst_name_tuples = zip(*self.__create_pdts_from_cn_files(majorFilename, minorFilename))
 
         if not fst_name_tuples:
             return
@@ -435,8 +319,11 @@ class ModuleSequencesAsPushdownAcceptors(object):
         filenames = list(fst_name_tuples[0])
         textFSTs = list(fst_name_tuples[1])
 
+        if not os.path.exists(workingDir):
+            os.mkdir(workingDir)
+
         for filename in filenames:
-            output_path = "%s/%s.fst" % (self.working_dir, filename)
+            output_path = "%s/%s.fst" % (workingDir, filename)
             if os.path.exists(output_path):
                 self.log.writeln("Warning! File %s.fst already exists! Replacing..." % filename)
             with open(output_path, "w") as fd_out:
@@ -444,32 +331,32 @@ class ModuleSequencesAsPushdownAcceptors(object):
 
         ## step 1b: identify the diploid
         try:
-            self.results.diploid = self.cnvtools.identify_diploid(self.diploid)
+            diploid = cnvtoolbox.identify_diploid(self.diploid)
         except CnvToolsError as ex:
-            self.results.diploid = None
+            diploid = None
             self.log.writeln("Warning: " + ex.message)        
         
         ## step 2: compile the FSAs
-        binaryFSTs = [self.cnvtools.bcompile(f, acceptor=False) for f in textFSTs]
+        binaryFSTs = [self.fstlib.bcompile(f, acceptor=False) for f in textFSTs]
 
         for i in range(0, len(filenames)):
-            with open("%s/%s.bin" % (self.working_dir, filenames[i]), "wb") as fd_bin:
+            with open("%s/%s.bin" % (workingDir, filenames[i]), "wb") as fd_bin:
                 fd_bin.write(binaryFSTs[i])
 
-        self.results.files = (filenames, filenames)
+        return (filenames, filenames, diploid)
                 
-    def _create_pdts_from_cn_files(self):
+    def __create_pdts_from_cn_files(self, major_cn_file, minor_cn_file):
         """ turns the major and minor cn files into a pushdown automaton in which the two sequences are separated by the
         separator char (typically "X").
         Returns a list of (filename, fstobject) tuples """
         
         textFSTs = list()
         
-        with open(self.major_cn_file, "r") as fd_major:
+        with open(major_cn_file, "r") as fd_major:
             seqs_major = [record for record in Bio.SeqIO.parse(fd_major, self.input_format)]
             idx_major = [s.id for s in seqs_major]
             
-        with open(self.minor_cn_file, "r") as fd_minor:
+        with open(minor_cn_file, "r") as fd_minor:
             seqs_minor = [record for record in Bio.SeqIO.parse(fd_minor, self.input_format)]
             idx_minor = [s.id for s in seqs_minor]
 
@@ -485,8 +372,6 @@ class ModuleSequencesAsPushdownAcceptors(object):
         for cur_major in seqs_major:
             cur_minor = seqs_minor[idx_minor.index(cur_major.id)]
             
-            ## TODO: implement pdt construction!
-
             ## create FST and add states as many as sequence long + 1
             myfst = fst.fst.Fst()
             startState = myfst.add_state(is_final=False)
@@ -641,30 +526,17 @@ class ModuleDistancesResolveAllelesPDT(object):
     adding the distance matrices. Uses the iterative version of the solver for the
     Fermat-Weber problem based on PDTs to resolve the alleles. """
 
-    def __init__(self, container):
-        ## input
-        self.files = None
-        self.diploid = None
-                
-        ## output
-        self.results = container.computation_results
-                
-        ## environment
-        self.working_dir = container.app.working_dir
-        self.results_dir = container.app.results_dir
-        
-        ## tools
-        self.aligner_symm = container.app.aligner_symm
-        self.aligner_asymm_ls = container.app.aligner_asymm_ls
-        self.aligner_asymm_nls = container.app.aligner_asymm_nls
-        self.cnvtools = container.app.cnvtools
-        self.log = container.app.log
-   
+    def __init__(self, parent):
+        self.parent = parent
+        self.log = self.parent.app.log
+
+        self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
+
     def _to_hmm(self, inputfst):
         """ turns an acceptor in to a hmm and returns both the binary hmm and the 
         posterior decoding object """
                 
-        textual_fst = self.cnvtools.bprint(inputfst)
+        textual_fst = self.fstlib.bprint(inputfst)
             
         ## now convert to position specific HMM
         self.log.write("Parsing input FST...")
@@ -679,15 +551,15 @@ class ModuleDistancesResolveAllelesPDT(object):
         myfst = fst.factory.FSTFactory.create_fixed_length_hmm_from_counts(algo.posterior)
         return myfst
      
-    def run(self):
-        ## update input
-        self.files = self.results.files
-        self.diploid = self.results.diploid
-        
-        nseqs = len(self.files[0])
+    def run(self, files, labels, diploid, working_dir):
+        aligner = cnvtools.CNVAligner(working_dir, self.parent.app.config, ASYMM_EDIT_DIST_FST_NLS, logger=self.parent.app.log)
+        aligner_symm = cnvtools.CNVAligner(working_dir, self.parent.app.config, SYMM_EDIT_DIST_FST, logger=self.parent.app.log)
+        cnvtoolbox = cnvtools.CnvToolBox(working_dir, self.parent.app.config, self.parent.app.log)
+
+        nseqs = len(files)
 
         ## first project sequences (without literally projecting them)
-        composed_sequences = [self.aligner_asymm_nls.projectPDT(s, minimize=True, from_right=True, project=False) for s in self.files[0]]
+        composed_sequences = [aligner.projectPDT(s, minimize=True, from_right=True, project=False) for s in files]
         
         ## now for each of the sequences compute candidate assignments by aligning them to all other sequences and keeping the shortest path
         
@@ -697,35 +569,34 @@ class ModuleDistancesResolveAllelesPDT(object):
         distmat = numpy.zeros((nseqs, nseqs))
         for i in range(nseqs-1):
             for j in range(i+1, nseqs):
-                shortestPath = self.cnvtools.bdetmin( self.cnvtools.bshortestpath_pdt( self.cnvtools.bmass_intersect_quick_pdt([self.cnvtools.binvert(composed_sequences[i]), composed_sequences[j]], detmin=False) ), rmepsilon=True)
-                candidates[i].append( self.cnvtools.bmap( self.cnvtools.bproject(shortestPath), "identity" ))
-                candidates[j].append( self.cnvtools.bmap( self.cnvtools.bproject(shortestPath, to_output=True) , "identity"))
-                val = self.cnvtools.bshortestdistance( shortestPath, reverse=True )[0][1]
+                shortestPath = self.fstlib.bdetmin( self.fstlib.bshortestpath_pdt( self.fstlib.bmass_intersect_quick_pdt([self.fstlib.binvert(composed_sequences[i]), composed_sequences[j]], detmin=False) ), rmepsilon=True)
+                candidates[i].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath), "identity" ))
+                candidates[j].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath, to_output=True) , "identity"))
+                val = self.fstlib.bshortestdistance( shortestPath, reverse=True )[0][1]
                 self.log.writeln("Distance: %.2f" % val)
                 distmat[i,j] = distmat[j,i] = val
 
-        
         ## now take the candidates and build the unions
-        unions = [self.cnvtools.bmulticommand(COMMAND_UNION, fsts, return_filename = True) for fsts in candidates]
+        unions = [self.fstlib.bmulticommand(COMMAND_UNION, fsts, return_filename = True) for fsts in candidates]
 
         ## create position specific hmms from that
-        hmms = [self.cnvtools.bcompile(self._to_hmm(f), acceptor=True) for f in unions]
+        hmms = [self.fstlib.bcompile(self._to_hmm(f), acceptor=True) for f in unions]
 
         ## compose unions with hmms
-        compositions = [self.cnvtools.bmass_intersect_quick([unions[i], hmms[i]]) for i in range(len(unions))]
+        compositions = [self.fstlib.bmass_intersect_quick([unions[i], hmms[i]]) for i in range(len(unions))]
 
         ## find shortest path
-        sps = [self.cnvtools.bshortestpath(f) for f in compositions] 
+        sps = [self.fstlib.bshortestpath(f) for f in compositions] 
 
         ## select from those unions the final sequences
-        final_sequences = [self.cnvtools.bdetmin(self.cnvtools.bmap(f, "rmweight"), rmepsilon=True) for f in sps]
+        final_sequences = [self.fstlib.bdetmin(self.fstlib.bmap(f, "rmweight"), rmepsilon=True) for f in sps]
 
 
         sequencesA = []
         sequencesB = []
 
         ## now extract the two alleles from the sequence
-        text_sequences = [self.cnvtools.get_sequences(seq)[0] for seq in final_sequences]
+        text_sequences = [self.fstlib.get_sequences(seq)[0][0] for seq in final_sequences]
         for index, seq in enumerate(text_sequences):
             splitstring = seq.split(ModuleSequencesAsPushdownAcceptors.SEPARATOR)
             assert(len(splitstring)==2)
@@ -733,427 +604,160 @@ class ModuleDistancesResolveAllelesPDT(object):
             alleleB = splitstring[1][::-1] ## invert because of the way context-free grammars are evaluated (inside-out)
             fstA = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleA], ALPHABET, 0)
             fstB = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleB], ALPHABET, 0)
-            filenameA = self.files[0][index] + "_A"
-            filenameB = self.files[0][index] + "_B"
-            with open("%s/%s.bin" % (self.working_dir, filenameA), "wb") as fdA:
-                fdA.write(self.cnvtools.bcompile(fstA, acceptor=True))
-            with open("%s/%s.bin" % (self.working_dir, filenameB), "wb") as fdB:
-                fdB.write(self.cnvtools.bcompile(fstB, acceptor=True))
+            filenameA = files[index] + "_A"
+            filenameB = files[index] + "_B"
+            with open("%s/%s.bin" % (working_dir, filenameA), "wb") as fdA:
+                fdA.write(self.fstlib.bcompile(fstA, acceptor=True))
+            with open("%s/%s.bin" % (working_dir, filenameB), "wb") as fdB:
+                fdB.write(self.fstlib.bcompile(fstB, acceptor=True))
             sequencesA.append(filenameA)
             sequencesB.append(filenameB)
         
         ## build sums for total CN files;
         ## only first path is taken
-        binaries_sum = [self.cnvtools.sum_sequences(fst1, fst2) for fst1, fst2 in zip(sequencesA, sequencesB)]
+        binaries_sum = [cnvtoolbox.sum_sequences(fst1, fst2) for fst1, fst2 in zip(sequencesA, sequencesB)]
         
         for idx in range(0, len(binaries_sum)):
-            with open("%s/%s_totalCN.bin" % (self.working_dir, self.files[0][idx]), "wb") as fd:
+            with open("%s/%s_totalCN.bin" % (working_dir, files[idx]), "wb") as fd:
                 fd.write(str(binaries_sum[idx]))
         
-        self.results.sequencesA = (sequencesA, self.files[1][:]) ## same order as original files
-        self.results.sequencesB = (sequencesB, self.files[1][:])
+        #sequencesA = (sequencesA, labels[:]) ## same order as original files
+        #sequencesB = (sequencesB, labels[:])
     
         ## step 4: run the algorithm
-        distancesA = self.aligner_symm.align_pairwise(sequencesA)
-        distancesB = self.aligner_symm.align_pairwise(sequencesB)    
+        distancesA = aligner_symm.align_pairwise(sequencesA)
+        distancesB = aligner_symm.align_pairwise(sequencesB)    
         distances = distancesA + distancesB
          
-        with open(self.results_dir + "/" + DISTANCE_FILENAME_A, "w") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesA, self.files[1], sort=True))
-        with open(self.results_dir + "/" + DISTANCE_FILENAME_B, "w") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesB, self.files[1], sort=True))
-        with open(self.results_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "w") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, self.files[1], sort=True))
+        with open(working_dir + "/" + DISTANCE_FILENAME_A, "w") as fd_distance:
+            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesA, labels, sort=True))
+        with open(working_dir + "/" + DISTANCE_FILENAME_B, "w") as fd_distance:
+            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesB, labels, sort=True))
+        with open(working_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "w") as fd_distance:
+            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, labels, sort=True))
 
-        self.results.distance_matrix_pairwise = (distances, self.files[1])
-
-
-
-class ModuleDistancesResolveAlleles(object):
-    """ Computes distances from dual acceptors by resolving the alleles first and
-    adding the distance matrices. Uses the iterative version of the solver for the
-    Fermat-Weber problem to resolve the alleles. That's the standard approach currently. """
-    
-    def __init__(self, container, search_radius=1):
-        ## input
-        self.files = None
-        self.diploid = None
-                
-        ## output
-        self.results = container.computation_results
-                
-        ## environment
-        self.working_dir = container.app.working_dir
-        self.results_dir = container.app.results_dir
-        
-        ## options
-        self.search_radius = search_radius
-        
-        ## tools
-        self.aligner_dual_asymm = container.app.aligner_dual_asymm
-        self.aligner_symm = container.app.aligner_symm
-        self.aligner_dual_symm = container.app.aligner_dual_symm
-        self.aligner_asymm_ls = container.app.aligner_asymm_ls
-        self.aligner_asymm_nls = container.app.aligner_asymm_nls
-        self.cnvtools = container.app.cnvtools
-        self.log = container.app.log
-        
-    def run(self):
-        ## update input
-        self.files = self.results.files
-        self.diploid = self.results.diploid
-
-        nseqs = len(self.files[0])
-        binsize = 3
-        if nseqs < 3:
-            raise DualTreeError("Can't compute center from less then 3 sequences.")
-        if not self.diploid:
-            ## need to make our own
-            ## determine length of sequences
-            algo = self.cnvtools.run_path_depth_first_search(self.files[0][0])
-            seq = "1" * len(algo.get_paths().next()) ## repeat 1 length times
-            diploid = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([seq,] ,ALPHABET, pseudo_counts=0)
-            diploid = self.cnvtools.bcompile(diploid, acceptor=True)
-            encodedDiploid = self.cnvtools.bdetmin( self.cnvtools.bencode(diploid, DUAL_CODEX, reuse_codex=True) )
-            with open("%s/diploid.bin" % self.working_dir, "wb") as fd:
-                fd.write(encodedDiploid)
-                self.diploid = "diploid" 
-            ##raise DualTreeError("Distance module hasn't received a diploid!")
-        
-        #######################################################################################################################################
-        ## test: build distance matrix directly on PDTs
-        
-        #distances = self.aligner_symm.align_pairwise_pdt(self.files[0])
-        #with open(self.results_dir + "/" + "pdtdistance.dist", "wb") as fd_distance:
-        #    fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, self.files[1], sort=True))
-
-        #######################################################################################################################################
-        ## first determine pruning thresholds and project sequences
-        composed_sequences = [self.aligner_dual_asymm.project(
-                                  s, minimize=True, from_right=True) 
-                                  for s in self.files[0]]
+        return (distances, sequencesA, sequencesB)
 
 
-        ## generate candidate sequence
-        candidate = tempfile.NamedTemporaryFile(delete=False).name
-        shutil.copy("%s/%s.bin" % (self.working_dir, self.diploid), candidate)
-        
-        maxit = 1000
-
-        center_found = False
-        it = 0
-        self.log.write("Solving Fermat-Weber problem...")
-        self.log.is_logging=False
-        sd = -1
-        radius = 1
-        while it < maxit and not center_found:
-            new_candidate, sd_new = self._find_center_fast(composed_sequences, candidate, search_radius=radius)
-            self.log.is_logging=True
-            self.log.write("%d(%d).." % (sd_new, radius))
-            self.log.is_logging=False
-            #dist = self.aligner_dual_symm.align_pair(candidate, new_candidate)
-            if sd < 0 or sd_new < sd: ## first iteration or still improving
-                candidate = new_candidate
-                sd = sd_new
-                radius = 1
-            else: ## no improvement anymore
-                ## increase search radius first
-                if radius < self.search_radius:
-                    radius += 1
-                else:
-                    center_found = True
-            it += 1
-            
-        self.log.is_logging=True
-        self.log.writeln("done!")
-        center = self.cnvtools.bshortestpath(candidate) ## choose arbitrary center out of optimal solutions
-        
-        center_filename = "center_final"
-
-        with open("%s/%s.bin" % (self.working_dir, center_filename), "wb") as fd_center:
-            fd_center.write(center)
-        
-        ## align center back to individual files
-        def resolve_alleles(seq):
-            result = self.cnvtools.bdetmin(
-            self.cnvtools.bmap( 
-            self.cnvtools.bproject(
-            self.aligner_dual_asymm.align_pair(center_filename, seq, shortest_path = True)
-            , to_output=True)
-            , map_type="rmweight")
-            )
-
-            final_name = seq + "_resolved"
-            with open("%s/%s.bin" % (self.working_dir, final_name), "wb") as fd_final:
-                fd_final.write(result)
-            return final_name
-
-        sequencesA = []
-        sequencesB = []
-        final_sequences = [resolve_alleles(seq) for seq in self.files[0]]
-
-        ## now decode
-        decoded_sequences = [self.cnvtools.encode_sequence(s, DUAL_CODEX, decode=True) for s in final_sequences]
-        
-        ## and project to gather the individual alleles
-        sequencesA = [self.cnvtools.project_sequence(s, to_output=False, suffix="_A") for s in decoded_sequences]
-        sequencesB = [self.cnvtools.project_sequence(s, to_output=True, suffix="_B") for s in decoded_sequences]
-       
-        ## build sums for total CN files;
-        ## only first path is taken
-        binaries_sum = [self.cnvtools.sum_sequences(fst1, fst2) for fst1, fst2 in zip(sequencesA, sequencesB)]
-        
-        for idx in range(0, len(binaries_sum)):
-            with open("%s/%s_totalCN.bin" % (self.working_dir, self.files[0][idx]), "wb") as fd:
-                fd.write(str(binaries_sum[idx]))
-        
-        self.results.sequencesA = (sequencesA, self.files[1]) ## same order as original files
-        self.results.sequencesB = (sequencesB, self.files[1])
-    
-        ## step 4: run the algorithm
-        distancesA = self.aligner_symm.align_pairwise(sequencesA)
-        distancesB = self.aligner_symm.align_pairwise(sequencesB)    
-        distances = distancesA + distancesB
-         
-        with open(self.results_dir + "/" + DISTANCE_FILENAME_A, "w") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesA, self.files[1], sort=True))
-        with open(self.results_dir + "/" + DISTANCE_FILENAME_B, "w") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesB, self.files[1], sort=True))
-        with open(self.results_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "w") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, self.files[1], sort=True))
-
-        self.results.distance_matrix_pairwise = (distances, self.files[1])
-
-    def _find_center_fast(self, files, candidate=None, search_radius=2):        
-        
-            
-        ## compose each with edit distance, project to output and intersect
-        #composed_sequences = [self.aligner_dual_asymm.project(
-        #                            s, detweight = thresholds[files.index(s)], minimize=True, from_right=True) 
-        #                      for s in files]
-        
-      
-        if candidate: 
-            extra = self.aligner_dual_asymm.project(candidate, detweight=search_radius, 
-                                                minimize=True, from_right=True, rmweights=True)
-        else:
-            self.log.writeln("No candidate!")
-        
-        
-        filtered_sequences = [self.cnvtools.bmass_intersect_quick([extra, s], return_filename=True) for s in files]
-        
-        intersect = self.cnvtools.bmass_intersect_quick(filtered_sequences, prune_weight=-1)
-        sd = self.cnvtools.bshortestdistance(intersect, reverse=True)[0][1]
-        center = self.cnvtools.bmap( self.cnvtools.bprune(intersect, weight=0), map_type="rmweight" )
-
-        with tempfile.NamedTemporaryFile(delete=False) as fd_tmp:
-            fd_tmp.write(center)
-        
-        return (fd_tmp.name, sd)
 
 class ModuleDistancesPDTDirect(object):
     """ Computes distances from PDTs directly """
     
-    def __init__(self, container):
-        ## input
-        self.files = None
-        self.diploid = None
-                
-        ## output
-        self.results = container.computation_results
-                
-        ## environment
-        self.working_dir = container.app.working_dir
-        self.results_dir = container.app.results_dir
-        
-        ## tools
-        self.aligner_symm = container.app.aligner_symm
-        self.aligner_asymm_ls = container.app.aligner_asymm_ls
-        self.aligner_asymm_nls = container.app.aligner_asymm_nls
-        self.cnvtools = container.app.cnvtools
-        self.log = container.app.log
-        
-    def run(self):
-        ## update input
-        self.files = self.results.files
-        self.diploid = self.results.diploid
+    def __init__(self, algo):
+        self.parent = algo
+        self.log = self.parent.app.log
+        self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
 
-        nseqs = len(self.files[0])
+    def run(self, files, labels, diploid, workingDir):
+        """ Takes a working directory the filenames (no labels!) and a string indicating the name of the diploid. 
+        Returns the distance matrix of the distance matrix in the same order as the input files. """
+        
+        if not os.path.exists(workingDir):
+            raise DualTreeError("ERROR: workingDir '" + workingDir + "' not found.")
+
+        aligner = CNVAligner(workingDir, self.parent.app.config, ASYMM_EDIT_DIST_FST_NLS, self.parent.app.log)
+        
+        nseqs = len(files)
 
         ## first project sequences
-        composed_sequences = [self.aligner_asymm_nls.projectPDT(
-                                    s, minimize=True, from_right=True) 
-                                for s in self.files[0]]
+        composed_sequences = [aligner.projectPDT(s, minimize=True, from_right=True) for s in files]
         
         ## compute pairwise distances
         distmat = numpy.zeros((nseqs, nseqs))
         for i in range(nseqs-1):
             for j in range(i+1, nseqs):
-                shortestPath = self.cnvtools.bdetmin( self.cnvtools.bshortestpath_pdt( self.cnvtools.bmass_intersect_quick_pdt([composed_sequences[i], composed_sequences[j]], detmin=False) ), rmepsilon=True)
-                ##shortestPath = self.cnvtools.bshortestpath_pdt( self.cnvtools.bmass_intersect_quick_pdt([composed_sequences[i], composed_sequences[j]], detmin=False) )
-                val = self.cnvtools.bshortestdistance( shortestPath, reverse=True )[0][1]
+                shortestPath = self.fstlib.bdetmin( self.fstlib.bshortestpath_pdt( self.fstlib.bmass_intersect_quick_pdt([composed_sequences[i], composed_sequences[j]], detmin=False) ), rmepsilon=True)
+                val = self.fstlib.bshortestdistance( shortestPath, reverse=True )[0][1]
                 self.log.writeln("Distance: %.2f" % val)
                 distmat[i,j] = distmat[j,i] = val
     
-        self.results.distance_matrix_pairwise = (distmat, self.files[1])
+        return (distmat, None, None)
 
-class ModuleDistancesDualDirect(object):
-    """ Computes distances over the dual acceptors directly without resolving alleles """
-    
-    def __init__(self, container):
-        ## input
-        self.files = None
-                
-        ## output
-        self.results = container.computation_results
-                
-        ## environment
-        self.working_dir = container.app.working_dir
-        self.results_dir = container.app.results_dir
-        
-        ## tools
-        self.aligner_dual_symm = container.app.aligner_dual_symm
-        self.aligner_dual_asymm = container.app.aligner_dual_asymm
-        self.cnvtools = container.app.cnvtools
-    
-    def run(self):
-        ## update input
-        self.files = self.results.files
-        
-        distmat = self.aligner_dual_symm.align_pairwise(self.files[0])
-
-
-        self.results.distance_matrix_pairwise = (distmat, self.files[1])
-
-        with open(self.results_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "w") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distmat, self.files[1], sort=True))
-
-class ModuleDistancesTotalCN(object):
-    """ Computes distances over the total CN,i.e. major + minor """
-    
-    def __init__(self, container):
-        ## input
-        self.files = None
-                
-        ## output
-        self.results = container.computation_results
-                
-        ## environment
-        self.working_dir = container.app.working_dir
-        self.results_dir = container.app.results_dir
-        
-        ## tools
-        self.aligner_symm_xt = container.app.aligner_symm_xt
-        self.cnvtools = container.app.cnvtools
-    
-    def run(self):
-        ## update input
-        self.files = self.results.files
-        
-        distances = self.aligner_symm_xt.align_pairwise(self.files[0])
-        self.results.distance_matrix_pairwise = (distances, self.files[1])
-
-        with open(self.results_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "w") as fd_distance:
-            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, self.files[1], sort=True))
-        
 class ModuleTreeNeighbourJoining(object):
-    def __init__(self, container):
-        ## input
-        self.distance_matrix_pairwise = container.computation_results.distance_matrix_pairwise
-        
-        ## output
-        self.results = container.computation_results
-        
-        ## environment
-        self.working_dir = container.app.working_dir
-        self.results_dir = container.app.results_dir
+    def __init__(self, parent):
+        self.parent = parent
+        self.log = self.parent.app.log
 
-        ## tools
-        self.log = container.app.log
-        self.cnvtools = container.app.cnvtools
-        
-    def run(self):
+    def run(self, distmat, labels, outDir):
         """ build tree """
+
+        cnvtoolbox = cnvtools.CnvToolBox(outDir, self.parent.app.config, self.log)
         
-        ## update input
-        self.distance_matrix_pairwise = self.results.distance_matrix_pairwise
-      
         ## initialize tree
-        neighbour = cnvphylo.trees.NeighbourJoining(self.distance_matrix_pairwise[0], 
-                                                    self.distance_matrix_pairwise[1], logger=self.log)
-        self.cnvtools.write_tree_files(neighbour.tree, NJ_TREE_BASENAME, output_dir = self.results_dir)
-        self.results.tree = neighbour.tree
+        neighbour = cnvphylo.trees.NeighbourJoining(distmat, labels, logger=self.log)
+        cnvtoolbox.write_tree_files(neighbour.tree, NJ_TREE_BASENAME, output_dir = outDir)
         
+        return neighbour.tree
+        
+class ModuleTreeFitchMargoliash(object):
+    def __init__(self, parent, clock):
+        self.parent = parent
+        self.log = self.parent.app.log
+        self.clock = clock
+
+    def run(self, distmat, labels, outDir):
+        """ build tree """
+
+        cnvtoolbox = cnvtools.CnvToolBox(outDir, self.parent.app.config, self.log)
+        
+        ## initialize tree
+        fitch = cnvphylo.trees.FitchMargoliash(distmat, labels, self.clock, logger=self.log)
+        cnvtoolbox.write_tree_files(fitch.tree, FITCH_TREE_BASENAME + ("_c" if self.clock else "_nc"), output_dir = outDir)
+        
+        return fitch.tree
          
 class ModuleAncestorsPerAllele(object):
-    def __init__(self, container, use_alternative_reconstruction):
-        ## input
-        self.tree = container.computation_results.tree
-        self.sequencesA = container.computation_results.sequencesA
-        self.sequencesB = container.computation_results.sequencesB
-        self.distance_matrix_pairwise = container.computation_results.distance_matrix_pairwise
-        self.diploid = container.computation_results.diploid
-        
-        ## output
-        self.results = container.computation_results
-        
-        ## environment
-        self.working_dir = container.app.working_dir
-        self.results_dir = container.app.results_dir
+    def __init__(self, parent, use_alternative_reconstruction):
+        self.parent = parent
+        self.log = self.parent.app.log
 
         ## options
         self.alternative_reconstruction = use_alternative_reconstruction
 
-        ## tools
-        self.log = container.app.log
-        self.cnvtools = container.app.cnvtools
-        self.aligner_symm = container.app.aligner_symm
-        self.aligner_asymm = container.app.aligner_asymm_ls
         self.NodeInfo = collections.namedtuple("NodeInfo", ["approx_full", "approx_split", "exact", "estimate"])
         
-    def run(self):
-        """ second half of the calculation, reconstruct the ancestors for both alleles """
-        ## update input
-        self.tree = self.results.tree
-        self.sequencesA = self.results.sequencesA
-        self.sequencesB = self.results.sequencesB
-        self.distance_matrix_pairwise = self.results.distance_matrix_pairwise
-        self.diploid = self.results.diploid
-        
+        self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
+        self.aligner_symm = None
+        self.aligner_asymm = None
+        self.cnvtools = None
+        self.diploid = ""
+        self.working_dir = ""
 
-        if not self.tree:
-#            ## initialize tree
-            #neighbour = cnvphylo.trees.NeighbourJoining(self.distance_matrix_pairwise[0], 
-            #                                            self.distance_matrix_pairwise[1], logger=self.log)
-            #self.cnvtools.write_tree_files(neighbour.tree, NJ_TREE_BASENAME, output_dir = self.results_dir)
-            #self.tree = neighbour.tree
-            ## determine length of sequences
-            
+    def run(self, tree, sequencesA, sequencesB, diploid, workingDir):
+        """ second half of the calculation, reconstruct the ancestors for both alleles """
+        self.aligner_asymm = cnvtools.CNVAligner(workingDir, self.parent.app.config, ASYMM_EDIT_DIST_FST_NLS, self.log)
+        self.aligner_symm = cnvtools.CNVAligner(workingDir, self.parent.app.config, SYMM_EDIT_DIST_FST, self.log)
+        self.cnvtools = cnvtools.CnvToolBox(workingDir, self.parent.app.config, self.log)
+        self.diploid = diploid
+        self.working_dir = workingDir
+
+        if not tree:
             raise DualTreeError("No tree reconstructed! Can't infer ancestors!")
         
         self.log.writeln("######### BEGIN Ancestor reconstruction ############")
         if self.alternative_reconstruction:
             self.log.writeln("Using alternative ancestor reconstruction routine")
-            treeA, int_seqsA, int_lblsA = self._reconstruct_ancestors_full_likelihood(self.tree, self.sequencesA, suffix="_A")
-            treeB, int_seqsB, int_lblsB = self._reconstruct_ancestors_full_likelihood(self.tree, self.sequencesB, suffix="_B")
+            treeA, int_seqsA, int_lblsA = self._reconstruct_ancestors_full_likelihood(tree, sequencesA, suffix="_A")
+            treeB, int_seqsB, int_lblsB = self._reconstruct_ancestors_full_likelihood(tree, sequencesB, suffix="_B")
         else:
-            treeA, int_seqsA, int_lblsA = self._reconstruct_ancestors(self.tree, self.sequencesA, suffix="_A")
-            treeB, int_seqsB, int_lblsB = self._reconstruct_ancestors(self.tree, self.sequencesB, suffix="_B")
-        self.cnvtools.write_tree_files(treeA, TREE_FILENAME_A, output_dir = self.results_dir)
-        self.cnvtools.write_tree_files(treeB, TREE_FILENAME_B, output_dir = self.results_dir)
+            treeA, int_seqsA, int_lblsA = self._reconstruct_ancestors(tree, sequencesA, suffix="_A")
+            treeB, int_seqsB, int_lblsB = self._reconstruct_ancestors(tree, sequencesB, suffix="_B")
+        self.cnvtools.write_tree_files(treeA, TREE_FILENAME_A, output_dir = workingDir)
+        self.cnvtools.write_tree_files(treeB, TREE_FILENAME_B, output_dir = workingDir)
         
         self.log.writeln("######### END Ancestor reconstruction ############")
 
-        ## now combine the trees
+        ## now combine the trees of the two alleles
         combined_tree = TreeTools.combine_trees(treeA, treeB)
-        self.cnvtools.write_tree_files(combined_tree, TREE_FILENAME_COMBINED, output_dir = self.results_dir)
-        self.results.final_tree = combined_tree
+        self.cnvtools.write_tree_files(combined_tree, TREE_FILENAME_COMBINED, output_dir = workingDir)
         
         ## now sum the profiles to retrieve the totalCN profiles
         summed = [self.cnvtools.sum_sequences(a, b) for a, b in zip(int_seqsA, int_seqsB)]
         for label in int_lblsA:
-            with open("%s/%s_totalCN.bin" % (self.working_dir, label), "w") as fd:
+            with open("%s/%s_totalCN.bin" % (workingDir, label), "w") as fd:
                 fd.write(summed[int_lblsA.index(label)])
+
+        return combined_tree
 
     def _reconstruct_ancestors(self, tree, sequences, suffix=""):
         """ main reconstruction routine """
@@ -1311,7 +915,7 @@ class ModuleAncestorsPerAllele(object):
                 countmat, ambiguity = _to_count_matrix(algo)
                 ambiguities.append(ambiguity)
                 
-                with open(self.results_dir + "/" + label + ext + ".pdf", "wb") as fd_a:
+                with open(self.working_dir + "/" + label + ext + ".pdf", "wb") as fd_a:
                     self.cnvtools.write_sequence_logo(countmat, ALPHABET, fd_a, name=label+suffix)
     
             return (ambiguities[0], ambiguities[1], textseqs[0], textseqs[1]) 
@@ -1592,188 +1196,6 @@ class ModuleAncestorsPerAllele(object):
         return (output_tree, internal_sequences, internal_labels)
     
     
-class DualTreeMultichromeApp(object):
-    """ proxy class for cnv inference on multiple chromosomes (or general files) """
-    
-    def __init__(self, cnvfiles, output_dir, options):
-        """ constructor, expects a sequence of 3-tupels (label, major_cn_file, minor_cn_file) """
-        
-        self.log = commons.tools.log.Log(is_logging=options.verbose)
-        self.cnvfiles = cnvfiles
-        self.task_info = list()
-        self.output_dir = output_dir
-        self.cnvtools = CnvToolBox(CnvBaseConfig(output_dir, CNV_SYMBOLS_FILE, options.verbose, ALPHABET),
-                                   self.log)
-        self.options = options
-
-        if not options.disable_threading:
-            self.queue = Queue.Queue()
-            for i in range(0, options.threads):
-                t = DualTreeQueueWorker(self, output_dir, options, self.log)
-                t.setDaemon(True)
-                t.start()
-            
-        self.appl_cache = dict()
-            
-    def run(self):
-        """ main routine """
-        
-        if not self.options.disable_threading: ## multithreading variant
-            for cnvtuple in self.cnvfiles:
-                self.queue.put(cnvtuple + (None, )) ## add tree object, None for compute distance only
-        
-            self.queue.join()
-        
-            ## check tasks for errors
-            for task in self.task_info:
-                if task.exception:
-                    raise task.exception
-        else: ## non-threaded variant
-            for label, major_cn, minor_cn in self.cnvfiles:
-                newdir = self.output_dir + "/" + label
-                app = DualTreeApp(major_cn, minor_cn, newdir, self.options, self.log)
-                self.appl_cache[label] = app
-                app.run_distance_computation()
-                info = TaskInfo(label, 
-                                 app.algorithm.computation_results.final_tree,
-                                 app.algorithm.computation_results.distance_matrix_pairwise,
-                                 newdir, None)
-                self.task_info.append(info)
-            
-        ## sum the pairwise distance matrices        
-        joint_distance, taxon_labels = self._sum_pairwise_distances()
-        with open("%s/%s" % (self.output_dir, DISTANCE_FILENAME_PAIRWISE_SUMMED), "w") as fd_dist:
-            fd_dist.writelines( cnvphylo.biotools.to_phylip_format(joint_distance, taxon_labels, sort=True) )
-
-        ## and build a tree from that.
-        ##njtree = cnvphylo.trees.NeighbourJoining(joint_distance, taxon_labels, self.log).tree        
-        tree = cnvphylo.trees.FitchMargoliash(joint_distance, taxon_labels, self.options.assume_clock, self.log).tree
-        self.cnvtools.write_tree_files(tree, TREE_FILENAME_PAIRWISE_SUMMED, self.output_dir)
-            
-        ## now start ancestor reconstruction processes
-        del self.task_info[:] ## clear the list
-
-        if not self.options.disable_threading:
-            for cnvtuple in self.cnvfiles:
-                self.queue.put(cnvtuple + (tree, ))
-        
-            self.queue.join()
-
-            ## check tasks for errors
-            for task in self.task_info:
-                if task.exception:
-                    raise task.exception
-        else:
-            newdir = self.output_dir + "/" + label
-            for label, major_cn, minor_cn in self.cnvfiles:
-                app = self.appl_cache[label]
-                self.log.writeln("Starting ancestor computation for " + label)
-                app.run_ancestor_computation(tree)
-                info = TaskInfo(label, 
-                                 app.algorithm.computation_results.final_tree,
-                                 app.algorithm.computation_results.distance_matrix_pairwise,
-                                 newdir, None)
-                self.task_info.append(info)
-                self.log.writeln("Finished ancestor computation for " + label)
-
-        
-        ## sort by label to assure correct chromosome order (if named sensibly)
-        self.task_info.sort(key=lambda x:x.label)
-        
-        ## once finished combine the individual trees into a big final tree
-        trees = [info.final_tree for info in self.task_info if info.final_tree]
-        combined_tree = TreeTools.combine_trees(*trees)
-        if combined_tree:
-            self.cnvtools.write_tree_files(combined_tree, TREE_FILENAME_FINAL, self.output_dir)
-
-            ## also write the additive distance matrix from this tree        
-            combined_dist_mat, combined_dist_labels = TreeTools.to_distance_matrix(combined_tree, sort=True)
-            with open("%s/%s" % (self.output_dir, DISTANCE_FILENAME_FINAL), "w") as fdout:
-                fdout.writelines(cnvphylo.biotools.to_phylip_format(combined_dist_mat, combined_dist_labels, sort=False))
-                
-    def _build_consensus_tree(self):
-        """ collects the reconstructed trees and builds a consensus """
-        
-        trees = list()
-        for info in self.task_info:
-            if(info.final_tree): 
-                trees.append(info.final_tree)    
-        
-        consense = cnvphylo.trees.ConsensusTree(trees)
-        consense.run()
-        return consense.consensus
-    
-    def _sum_pairwise_distances(self):
-        """ sums the individual distance matrices into a big one """
-        
-        if len(self.task_info) == 0:
-            self.log.writeln("Warning: No distances computed.")
-            return
-        
-        total_distance, last_labels = self.task_info[0].distance_matrix_pairwise
-        
-        for info in self.task_info[1:]:
-            new_distance, new_labels = info.distance_matrix_pairwise
-            if len(new_labels) == len(last_labels):
-                if not sum([new_labels[i] != last_labels[i] for i in range(0, len(new_labels))]):
-                    total_distance += new_distance
-                else:
-                    raise DualTreeError("ERROR: Distance matrix labels to not agree!")
-            else:
-                raise DualTreeError("ERROR: Distance matrix labels to not agree!")
-
-        
-        return (total_distance, last_labels)
-
-    def _sum_additive_distances(self):
-        """ sums the individual distance matrices into a big one """
-        
-        if len(self.task_info) == 0:
-            self.log.writeln("Warning: No distances computed.")
-            return
-        
-        total_distance, last_labels = self.task_info[0].distance_matrix_additive
-        
-        for info in self.task_info[1:]:
-            new_distance, new_labels = info.distance_matrix_additive
-            if len(new_labels) == len(last_labels):
-                if not sum([new_labels[i] != last_labels[i] for i in range(0, len(new_labels))]):
-                    total_distance += new_distance
-                else:
-                    raise DualTreeError("ERROR: Distance matrix labels to not agree!")
-            else:
-                raise DualTreeError("ERROR: Distance matrix labels to not agree!")
-
-        
-        return (total_distance, last_labels)
-        
-    def _build_consensus_network(self):
-        """ builds a consensus network using SplitsTree """
-        filelist = list()
-        for info in self.task_info:
-            file = "%s/%s.new" % (info.output_dir, TREE_FILENAME_COMBINED)
-            if os.path.exists(file):
-                filelist.append("'" + file + "'")
-                self.log.writeln("Adding " + file)
-        
-        if len(filelist):
-            filelist = " ".join(filelist)
-            command = "LOAD TREEFILES="+filelist+"; "
-            command += "ASSUME treestransform=ConsensusNetwork Threshold=0.33 EdgeWeights=mean; "
-            command += "SAVE FILE='" + self.output_dir + "/" + NETWORK_FILENAME_CONSENSUS +\
-                 ".nex' REPLACE=yes; EXPORTGRAPHICS format=EPS file='" + self.output_dir + "/" +\
-                NETWORK_FILENAME_CONSENSUS + ".eps' REPLACE=yes TEXTASSHAPES=yes; QUIT;"
-        
-            self.log.writeln(command)
-            try:
-                subprocess.check_call(shlex.split("SplitsTree +g -x \"" + command + "\""))
-            except CalledProcessError as cpe:
-                raise DualTreeError(cpe.errmsg)
-            
-    def task_done(self, info):
-        self.task_info.append(info) ## is atomic, i.e. thread safe
-        self.queue.task_done()
-
 class TaskInfo(object):
     def __init__(self, label, final_tree=None, distance_matrix_pairwise=None, output_dir="", exception = None):
         self.label = label
@@ -1782,52 +1204,7 @@ class TaskInfo(object):
         self.output_dir = output_dir
         self.exception = exception
         
-class DualTreeQueueWorker(threading.Thread):
-    def __init__(self, caller, output_dir, options, logger=None):
-        threading.Thread.__init__(self)
-        self.caller = caller
-        self.queue = caller.queue
-#        self.app = None
-        self.log = logger
-        self.options = options
-        self.output_dir = output_dir
-    
-    def run(self):
-        #grabs cnv tuple from queue
-        while True:
-            info = None
-            try:
-                label, major_cn, minor_cn, tree = self.queue.get()
-
-                label = label.replace("/","_")
-                newdir = self.output_dir + "/" + label
-            
-                app = None
-                if not tree:
-                    try:
-                        app = self.caller.appl_cache[label] ## labels should be unique
-                    except KeyError:
-                        app = DualTreeApp(major_cn, minor_cn, newdir, self.options, self.log)
-                        self.caller.appl_cache[label] = app
-                
-                    app.run_distance_computation()
-                else:
-                    try:
-                        app = self.caller.appl_cache[label] ## labels should be unique
-                    except KeyError:
-                        raise DualTreeError("ERROR: Application object not found!")
-                
-                    app.run_ancestor_computation(tree)
-            
-                info = TaskInfo(label, 
-                                 app.algorithm.computation_results.final_tree,
-                                 app.algorithm.computation_results.distance_matrix_pairwise,
-                                 newdir, None)
-            except Exception as ex:
-                info = TaskInfo(None, None, None, "", ex)
-            finally:
-                self.caller.task_done(info)
-    
+   
 class NoException(Exception):
     pass
     
