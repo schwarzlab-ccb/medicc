@@ -36,6 +36,7 @@ import glob
 DISTANCE_FILENAME_A = "allele_A.dist"
 DISTANCE_FILENAME_B = "allele_B.dist"
 DISTANCE_FILENAME_PAIRWISE = "pairwise.dist"
+DISTANCE_FILENAME_PAIRWISE_DIRECT = "pairwise_direct.dist"
 DISTANCE_FILENAME_PAIRWISE_SUMMED = "pairwise_summed.dist"
 DISTANCE_FILENAME_ADDITIVE = "additive.dist"
 DISTANCE_FILENAME_ADDITIVE_SUMMED = "additive_summed.dist"
@@ -543,6 +544,9 @@ class ModuleDistancesResolveAllelesPDT(object):
                 val = self.fstlib.bshortestdistance( shortestPath, reverse=True )[0][1]
                 self.log.writeln("Distance: %.2f" % val)
                 distmat[i,j] = distmat[j,i] = val
+
+        with open(working_dir + "/" + DISTANCE_FILENAME_PAIRWISE_DIRECT, "wb") as fd_distance:
+            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distmat, labels, sort=True))
 
         ## now find the (at max) 10 most divergent sequences
         order = numpy.argsort(distmat.sum(0))[::-1]
