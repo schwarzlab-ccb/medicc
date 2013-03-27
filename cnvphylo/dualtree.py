@@ -51,6 +51,7 @@ TREE_FILENAME_PAIRWISE_SUMMED = "pairwise_summed_tree"
 TREE_FILENAME_ADDITIVE_SUMMED = "additive_summed_tree"
 TREE_FILENAME_FINAL = "tree_final"
 NETWORK_FILENAME_CONSENSUS = "consensus_network"
+CENTER_FILENAME = "center_final"
 
 SYMM_EDIT_DIST_FST = os.path.abspath(FST_DIR + "/ed_symm_nls.bin")
 SYMM_EDIT_DIST_FST_XT = os.path.abspath(FST_DIR + "/ed_symm_nls_xt.bin")
@@ -554,6 +555,9 @@ class ModuleDistancesResolveAllelesPDT(object):
         big_intersect = self.fstlib.bdetmin(self.fstlib.bmass_intersect_quick_pdt(selected_sequences, detmin=False))
         
         center = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(big_intersect), rmepsilon=True)
+        
+        with open("%s/%s.bin" % (working_dir, CENTER_FILENAME), "wb") as fd_center:
+            fd_center.write(center)
 
         realigned = [self.fstlib.bcompose_pdt(center, pda, left_pdt=False) for pda in composed_sequences]
 
