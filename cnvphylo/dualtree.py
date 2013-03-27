@@ -216,56 +216,23 @@ class ReconstructionAlgorithm(object):
         pass
 
         ## ancestors for each chr
-        chromosome_trees = []
-        for rs in results:
-            workingDir = self.app.outputDir + "/" + rs.chr
-            chromosome_trees.append(self.ancestorModule.run(tree, (rs.seqA, rs.labels), (rs.seqB, rs.labels), rs.diploid, workingDir))
+        if self.ancestorModule:
+            chromosome_trees = []
+            for rs in results:
+                workingDir = self.app.outputDir + "/" + rs.chr
+                chromosome_trees.append(self.ancestorModule.run(tree, (rs.seqA, rs.labels), (rs.seqB, rs.labels), rs.diploid, workingDir))
 
-        ## once finished combine the individual trees into a big final tree
-        combined_tree = TreeTools.combine_trees(*chromosome_trees)
-        if combined_tree:
-            self.cnvtoolbox.write_tree_files(combined_tree, TREE_FILENAME_FINAL, self.app.outputDir)
+            ## once finished combine the individual trees into a big final tree
+            combined_tree = TreeTools.combine_trees(*chromosome_trees)
+            if combined_tree:
+                self.cnvtoolbox.write_tree_files(combined_tree, TREE_FILENAME_FINAL, self.app.outputDir)
 
-            ## also write the additive distance matrix from this tree        
-            combined_dist_mat, combined_dist_labels = TreeTools.to_distance_matrix(combined_tree, sort=True)
-            with open("%s/%s" % (self.app.outputDir, DISTANCE_FILENAME_FINAL), "w") as fdout:
-                fdout.writelines(cnvphylo.biotools.to_phylip_format(combined_dist_mat, combined_dist_labels, sort=False))
+                ## also write the additive distance matrix from this tree        
+                combined_dist_mat, combined_dist_labels = TreeTools.to_distance_matrix(combined_tree, sort=True)
+                with open("%s/%s" % (self.app.outputDir, DISTANCE_FILENAME_FINAL), "w") as fdout:
+                    fdout.writelines(cnvphylo.biotools.to_phylip_format(combined_dist_mat, combined_dist_labels, sort=False))
 
 
-    def compile_sequences(self):
-        if not self.sequence_module: return
-        
-        try:
-            self.sequence_module.run()
-        except AttributeError as error:
-            raise error
-            raise DualTreeError("Can't run sequence module, is of type:" + type(self.sequence_module).__name__)
-    
-    def compute_distances(self):
-        if not self.distance_module: return
-        
-        try:
-            self.distance_module.run()
-        except AttributeError as error:
-            raise error
-            raise DualTreeError("Can't run distance module, is of type:" + type(self.distance_module).__name__)
-    
-    def infer_tree(self):
-        if not self.tree_module: return
-        
-        try:
-            self.tree_module.run()
-        except AttributeError:
-            raise DualTreeError("Can't run tree module, is of type:" + type(self.tree_module).__name__)
-        
-    def infer_ancestors(self):
-        if not self.ancestor_module: return
-        
-        try:
-            self.ancestor_module.run()
-        except AttributeError:
-            raise DualTreeError("Can't run ancestor module, is of type:" + type(self.ancestor_module).__name__)
-            
     def _sum_pairwise_distances(self, distances):
         """ sums the individual distance matrices into a big one """
         
@@ -564,32 +531,50 @@ class ModuleDistancesResolveAllelesPDT(object):
         ## now for each of the sequences compute candidate assignments by aligning them to all other sequences and keeping the shortest path
         
         ## compute pairwise distances and generate candidates
-        candidates = [ [] for i in range(nseqs) ]
+        ##candidates = [ [] for i in range(nseqs) ]
 
         distmat = numpy.zeros((nseqs, nseqs))
         for i in range(nseqs-1):
             for j in range(i+1, nseqs):
                 shortestPath = self.fstlib.bdetmin( self.fstlib.bshortestpath_pdt( self.fstlib.bmass_intersect_quick_pdt([self.fstlib.binvert(composed_sequences[i]), composed_sequences[j]], detmin=False) ), rmepsilon=True)
-                candidates[i].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath), "identity" ))
-                candidates[j].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath, to_output=True) , "identity"))
+                ##candidates[i].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath), "identity" ))
+                ##candidates[j].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath, to_output=True) , "identity"))
                 val = self.fstlib.bshortestdistance( shortestPath, reverse=True )[0][1]
                 self.log.writeln("Distance: %.2f" % val)
                 distmat[i,j] = distmat[j,i] = val
 
-        ## now take the candidates and build the unions
-        unions = [self.fstlib.bmulticommand(COMMAND_UNION, fsts, return_filename = True) for fsts in candidates]
+        ## now find the (at max) 10 most divergent sequences
+        order = numpy.argsort(distmat.sum(0))[::-1]
+        top10 = order[0:min(10, len(order))]
 
-        ## create position specific hmms from that
-        hmms = [self.fstlib.bcompile(self._to_hmm(f), acceptor=True) for f in unions]
+        ## now take those candidates and intersect them
+        projected_sequences = [self.fstlib.bproject(f) for f in composed_sequences]
+        selected_sequences = [projected_sequences[i] for i in top10]
 
-        ## compose unions with hmms
-        compositions = [self.fstlib.bmass_intersect_quick([unions[i], hmms[i]]) for i in range(len(unions))]
+        big_intersect = self.fstlib.bdetmin(self.fstlib.bmass_intersect_quick_pdt(selected_sequences, detmin=False))
+        
+        center = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(big_intersect), rmepsilon=True)
 
-        ## find shortest path
-        sps = [self.fstlib.bshortestpath(f) for f in compositions] 
+        realigned = [self.fstlib.bcompose_pdt(center, pda, left_pdt=False) for pda in composed_sequences]
 
-        ## select from those unions the final sequences
-        final_sequences = [self.fstlib.bdetmin(self.fstlib.bmap(f, "rmweight"), rmepsilon=True) for f in sps]
+        sps = [self.fstlib.bshortestpath_pdt(pda) for pda in realigned]
+
+
+
+        ### now take the candidates and build the unions
+        #unions = [self.fstlib.bmulticommand(COMMAND_UNION, fsts, return_filename = True) for fsts in candidates]
+
+        ### create position specific hmms from that
+        #hmms = [self.fstlib.bcompile(self._to_hmm(f), acceptor=True) for f in unions]
+
+        ### compose unions with hmms
+        #compositions = [self.fstlib.bmass_intersect_quick([unions[i], hmms[i]]) for i in range(len(unions))]
+
+        ### find shortest path
+        #sps = [self.fstlib.bshortestpath(f) for f in compositions] 
+
+        ### select from those unions the final sequences
+        final_sequences = [self.fstlib.bdetmin(self.fstlib.bproject(self.fstlib.bmap(f, "rmweight"), to_output=True), rmepsilon=True) for f in sps]
 
 
         sequencesA = []
