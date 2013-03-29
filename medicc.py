@@ -18,11 +18,11 @@ Empty lines are ignore at the beginning and end of the file only.
 '''
 
 import sys
-sys.path.append("lib/fstframework")
+import os
+sys.path.append(sys.path[0] + os.sep + "lib" + os.sep + "fstframework")
 
 from optparse import OptionParser
 from commons.tools import log
-import os
 import numpy
 from Bio import Phylo
 import Bio.SeqIO

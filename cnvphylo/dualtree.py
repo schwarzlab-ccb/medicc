@@ -529,6 +529,7 @@ class ModuleDistancesResolveAllelesPDT(object):
 
         ## first project sequences (without literally projecting them)
         composed_sequences = [aligner.projectPDT(s, minimize=True, from_right=True, project=False) for s in files]
+        ##composed_sequences = [self.fstlib.bcompose_pdt(ASYMM_EDIT_DIST_FST_NLS, "%s/%s.bin" % (working_dir,s), left_pdt=False) for s in files]
         
         ## now for each of the sequences compute candidate assignments by aligning them to all other sequences and keeping the shortest path
         
@@ -550,7 +551,7 @@ class ModuleDistancesResolveAllelesPDT(object):
 
         ## now find the (at max) 10 most divergent sequences
         order = numpy.argsort(distmat.sum(0))[::-1]
-        top10 = order[0:min(10, len(order))]
+        top10 = order[0:min(9, len(order))]
 
         ## now take those candidates and intersect them
         projected_sequences = [self.fstlib.bproject(f) for f in composed_sequences]
@@ -608,11 +609,11 @@ class ModuleDistancesResolveAllelesPDT(object):
         
         ## build sums for total CN files;
         ## only first path is taken
-        binaries_sum = [cnvtoolbox.sum_sequences(fst1, fst2) for fst1, fst2 in zip(sequencesA, sequencesB)]
+        ## binaries_sum = [cnvtoolbox.sum_sequences(fst1, fst2) for fst1, fst2 in zip(sequencesA, sequencesB)]
         
-        for idx in range(0, len(binaries_sum)):
-            with open("%s/%s_totalCN.bin" % (working_dir, files[idx]), "wb") as fd:
-                fd.write(str(binaries_sum[idx]))
+        ## for idx in range(0, len(binaries_sum)):
+            ## with open("%s/%s_totalCN.bin" % (working_dir, files[idx]), "wb") as fd:
+                ## fd.write(str(binaries_sum[idx]))
         
         #sequencesA = (sequencesA, labels[:]) ## same order as original files
         #sequencesB = (sequencesB, labels[:])
