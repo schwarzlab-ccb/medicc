@@ -88,6 +88,8 @@ class DualTreeFactory(object):
                           default = DIPLOID_NAME, help = "name of the diploid file (defaults to 'diploid')")
         parser.add_option("-n", "--no-resolve", action="store_true", dest = "no_resolve",
                           default = False, help = "don't resolve alleles, work with ambigous acceptors, implies -s")
+        parser.add_option("-a", "--alternative", action="store_true", dest= "candidate_based", default =False,
+                          help = "use alternative candidate based allele resolver")
         parser.add_option("-t", "--total", action="store_true", dest = "no_resolve_total",
                           default = False, help = "don't resolve alleles, using total CN instead, implies -s")
         parser.add_option("-c", "--assume-clock", action="store_true", dest = "assume_clock",
@@ -118,7 +120,7 @@ class DualTreeFactory(object):
                 options.short = True ## always implies short
                 algo.distanceModule = ModuleDistancesPDTDirect(algo)
             else: ## resolve and compute distances
-                algo.distanceModule = ModuleDistancesResolveAllelesPDT(algo)
+                algo.distanceModule = ModuleDistancesResolveAllelesPDT(algo, options.candidate_based)
 
         if options.use_nj:
             algo.treeModule = ModuleTreeNeighbourJoining(algo)
@@ -495,11 +497,13 @@ class ModuleDistancesResolveAllelesPDT(object):
     adding the distance matrices. Uses the iterative version of the solver for the
     Fermat-Weber problem based on PDTs to resolve the alleles. """
 
-    def __init__(self, parent):
+    def __init__(self, parent, candidate_based):
+        self.candidate_based=candidate_based
         self.parent = parent
         self.log = self.parent.app.log
 
         self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
+        self.aligner = None
 
     def _to_hmm(self, inputfst):
         """ turns an acceptor in to a hmm and returns both the binary hmm and the 
@@ -521,27 +525,29 @@ class ModuleDistancesResolveAllelesPDT(object):
         return myfst
      
     def run(self, files, labels, diploid, working_dir):
-        aligner = cnvtools.CNVAligner(working_dir, self.parent.app.config, ASYMM_EDIT_DIST_FST_NLS, logger=self.parent.app.log)
+        """ set candidate_based to True for the previous allele resolver based on shortest path candidates between all pairs """
+
+        self.aligner = cnvtools.CNVAligner(working_dir, self.parent.app.config, ASYMM_EDIT_DIST_FST_NLS, logger=self.parent.app.log)
         aligner_symm = cnvtools.CNVAligner(working_dir, self.parent.app.config, SYMM_EDIT_DIST_FST, logger=self.parent.app.log)
-        cnvtoolbox = cnvtools.CnvToolBox(working_dir, self.parent.app.config, self.parent.app.log)
+        #cnvtoolbox = cnvtools.CnvToolBox(working_dir, self.parent.app.config, self.parent.app.log)
 
         nseqs = len(files)
 
         ## first project sequences (without literally projecting them)
-        composed_sequences = [aligner.projectPDT(s, minimize=True, from_right=True, project=False) for s in files]
-        ##composed_sequences = [self.fstlib.bcompose_pdt(ASYMM_EDIT_DIST_FST_NLS, "%s/%s.bin" % (working_dir,s), left_pdt=False) for s in files]
+        composed_sequences = [self.aligner.projectPDT(s, minimize=True, from_right=True, project=False) for s in files]
         
         ## now for each of the sequences compute candidate assignments by aligning them to all other sequences and keeping the shortest path
         
         ## compute pairwise distances and generate candidates
-        ##candidates = [ [] for i in range(nseqs) ]
-
+        candidates = [ [] for i in range(nseqs) ]
+        
         distmat = numpy.zeros((nseqs, nseqs))
         for i in range(nseqs-1):
             for j in range(i+1, nseqs):
                 shortestPath = self.fstlib.bdetmin( self.fstlib.bshortestpath_pdt( self.fstlib.bmass_intersect_quick_pdt([self.fstlib.binvert(composed_sequences[i]), composed_sequences[j]], detmin=False) ), rmepsilon=True)
-                ##candidates[i].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath), "identity" ))
-                ##candidates[j].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath, to_output=True) , "identity"))
+                if self.candidate_based:
+                    candidates[i].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath), "identity" ))
+                    candidates[j].append( self.fstlib.bmap( self.fstlib.bproject(shortestPath, to_output=True) , "identity"))
                 val = self.fstlib.bshortestdistance( shortestPath, reverse=True )[0][1]
                 self.log.writeln("Distance: %.2f" % val)
                 distmat[i,j] = distmat[j,i] = val
@@ -549,40 +555,40 @@ class ModuleDistancesResolveAllelesPDT(object):
         with open(working_dir + "/" + DISTANCE_FILENAME_PAIRWISE_DIRECT, "wb") as fd_distance:
             fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distmat, labels, sort=True))
 
-        ## now find the (at max) 10 most divergent sequences
-        order = numpy.argsort(distmat.sum(0))[::-1]
-        top10 = order[0:min(9, len(order))]
+        if not self.candidate_based:
+            ## now find the (at max) 10 most divergent sequences
+            order = numpy.argsort(distmat.sum(0))[::-1]
+            top10 = order[0:min(9, len(order))]
 
-        ## now take those candidates and intersect them
-        projected_sequences = [self.fstlib.bproject(f) for f in composed_sequences]
-        selected_sequences = [projected_sequences[i] for i in top10]
+            ## now take those candidates and intersect them
+            projected_sequences = [self.fstlib.bproject(f) for f in composed_sequences]
+            self._find_center_fast(projected_sequences, diploid)
+            selected_sequences = [projected_sequences[i] for i in top10]
 
-        big_intersect = self.fstlib.bdetmin(self.fstlib.bmass_intersect_quick_pdt(selected_sequences, detmin=False))
+            big_intersect = self.fstlib.bdetmin(self.fstlib.bmass_intersect_quick_pdt(selected_sequences, detmin=False, return_filename=True))
         
-        center = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(big_intersect), rmepsilon=True)
+            center = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(big_intersect), rmepsilon=True)
         
-        with open("%s/%s.bin" % (working_dir, CENTER_FILENAME), "wb") as fd_center:
-            fd_center.write(center)
+            with open("%s/%s.bin" % (working_dir, CENTER_FILENAME), "wb") as fd_center:
+                fd_center.write(center)
 
-        realigned = [self.fstlib.bcompose_pdt(center, pda, left_pdt=False) for pda in composed_sequences]
+            realigned = [self.fstlib.bcompose_pdt(center, pda, left_pdt=False) for pda in composed_sequences]
 
-        sps = [self.fstlib.bshortestpath_pdt(pda) for pda in realigned]
+            sps = [self.fstlib.bshortestpath_pdt(pda) for pda in realigned]
+        else:
+            ## now take the candidates and build the unions
+            unions = [self.fstlib.bmulticommand(COMMAND_UNION, fsts, return_filename = True) for fsts in candidates]
 
+            ## create position specific hmms from that
+            hmms = [self.fstlib.bcompile(self._to_hmm(f), acceptor=True) for f in unions]
 
+            ## compose unions with hmms
+            compositions = [self.fstlib.bmass_intersect_quick([unions[i], hmms[i]]) for i in range(len(unions))]
 
-        ### now take the candidates and build the unions
-        #unions = [self.fstlib.bmulticommand(COMMAND_UNION, fsts, return_filename = True) for fsts in candidates]
+            ## find shortest path
+            sps = [self.fstlib.bshortestpath(f) for f in compositions] 
 
-        ### create position specific hmms from that
-        #hmms = [self.fstlib.bcompile(self._to_hmm(f), acceptor=True) for f in unions]
-
-        ### compose unions with hmms
-        #compositions = [self.fstlib.bmass_intersect_quick([unions[i], hmms[i]]) for i in range(len(unions))]
-
-        ### find shortest path
-        #sps = [self.fstlib.bshortestpath(f) for f in compositions] 
-
-        ### select from those unions the final sequences
+        ### select the final sequences
         final_sequences = [self.fstlib.bdetmin(self.fstlib.bproject(self.fstlib.bmap(f, "rmweight"), to_output=True), rmepsilon=True) for f in sps]
 
 
@@ -629,10 +635,27 @@ class ModuleDistancesResolveAllelesPDT(object):
             fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesB, labels, sort=True))
         with open(working_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "w") as fd_distance:
             fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, labels, sort=True))
-
+       
         return (distances, sequencesA, sequencesB)
 
+    def _find_center_fast(self, files, candidate=None, search_radius=2):
+        if candidate: 
+            extra = self.aligner.projectPDT(candidate, detweight=search_radius, minimize=True, from_right=True, rmweights=True)
+        else:
+            raise DualTreeError("No candidate in _find_center_fast!")
+        
+            
+        filtered_sequences = [self.fstlib.bmass_intersect_quick_pdt([extra, s], return_filename=True, detmin=False) for s in files]
+        
+        intersect = self.fstlib.bmass_intersect_quick_pdt(filtered_sequences, prune_weight=-1, detmin=False)
+        sp = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(intersect), True)
+        sd = self.fstlib.bshortestdistance(sp, reverse=True)[0][1]
+        center = self.fstlib.bmap( sp, map_type="rmweight" )
 
+        with tempfile.NamedTemporaryFile(delete=False) as fd_tmp:
+            fd_tmp.write(center)
+        
+        return (fd_tmp.name, sd)
 
 class ModuleDistancesPDTDirect(object):
     """ Computes distances from PDTs directly """
@@ -665,6 +688,9 @@ class ModuleDistancesPDTDirect(object):
                 self.log.writeln("Distance: %.2f" % val)
                 distmat[i,j] = distmat[j,i] = val
     
+        with open(working_dir + "/" + DISTANCE_FILENAME_PAIRWISE_DIRECT, "w") as fd_distance:
+            fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distmat, labels, sort=True))
+
         return (distmat, None, None)
 
 class ModuleTreeNeighbourJoining(object):
