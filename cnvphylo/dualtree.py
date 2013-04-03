@@ -556,18 +556,38 @@ class ModuleDistancesResolveAllelesPDT(object):
             fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distmat, labels, sort=True))
 
         if not self.candidate_based:
-            ## now find the (at max) 10 most divergent sequences
-            order = numpy.argsort(distmat.sum(0))[::-1]
-            top10 = order[0:min(9, len(order))]
-
-            ## now take those candidates and intersect them
             projected_sequences = [self.fstlib.bproject(f) for f in composed_sequences]
-            self._find_center_fast(projected_sequences, diploid)
-            selected_sequences = [projected_sequences[i] for i in top10]
 
-            big_intersect = self.fstlib.bdetmin(self.fstlib.bmass_intersect_quick_pdt(selected_sequences, detmin=False, return_filename=True))
-        
-            center = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(big_intersect), rmepsilon=True)
+            D = distmat
+            sequences = projected_sequences
+            while True:
+                ## now find the (at max) 10 most divergent sequences
+                order = numpy.argsort(D.sum(0))[::-1]
+                top3 = order[0:min(3, len(order))]
+
+                ## now take those candidates and intersect them
+                selected_sequences = [sequences[i] for i in top3]
+
+                big_intersect = self.fstlib.bmass_intersect_quick_pdt(selected_sequences, detmin=False)
+                point = self.fstlib.bmap(self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(self.fstlib.bshortestpath_pdt(big_intersect)), True), map_type="rmweight")
+                
+                dist_to_others = self._compute_distance_to_others(point, sequences)
+                ##self.log.writeln("Dist to others: %d" % dist_to_others.sum())
+                
+                ## modify distance matrix
+                D = numpy.append(numpy.append(D, dist_to_others.reshape(1,len(dist_to_others)), 0), numpy.append(dist_to_others, 0).reshape(len(dist_to_others)+1,1), 1)
+                D = numpy.delete(D, top3, 0)
+                D = numpy.delete(D, top3, 1)
+
+                ## modify sequence list
+                sequences = [sequences[i] for i,_ in enumerate(sequences) if i not in top3]
+                sequences.append(point)
+
+                if len(sequences) <3: break
+
+            center = point
+
+            ##center = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(big_intersect), rmepsilon=True)
         
             with open("%s/%s.bin" % (working_dir, CENTER_FILENAME), "wb") as fd_center:
                 fd_center.write(center)
@@ -638,24 +658,16 @@ class ModuleDistancesResolveAllelesPDT(object):
        
         return (distances, sequencesA, sequencesB)
 
-    def _find_center_fast(self, files, candidate=None, search_radius=2):
-        if candidate: 
-            extra = self.aligner.projectPDT(candidate, detweight=search_radius, minimize=True, from_right=True, rmweights=True)
-        else:
-            raise DualTreeError("No candidate in _find_center_fast!")
-        
-            
-        filtered_sequences = [self.fstlib.bmass_intersect_quick_pdt([extra, s], return_filename=True, detmin=False) for s in files]
-        
-        intersect = self.fstlib.bmass_intersect_quick_pdt(filtered_sequences, prune_weight=-1, detmin=False)
-        sp = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(intersect), True)
-        sd = self.fstlib.bshortestdistance(sp, reverse=True)[0][1]
-        center = self.fstlib.bmap( sp, map_type="rmweight" )
-
-        with tempfile.NamedTemporaryFile(delete=False) as fd_tmp:
-            fd_tmp.write(center)
-        
-        return (fd_tmp.name, sd)
+    def _compute_distance_to_others(self, candidate, projected):
+        ##candidate_edit = self.aligner.projectPDT(candidate, minimize=True, from_right=True)
+        candidate_edit = self.fstlib.barcsort(self.fstlib.bdetmin(self.fstlib.bproject(self.fstlib.bcompose(ASYMM_EDIT_DIST_FST_NLS, candidate))), "ilabel")
+        distances = numpy.zeros(len(projected))
+        for i,p in enumerate(projected):
+            inter = self.fstlib.bcompose_pdt(p, candidate_edit)
+            sp = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(inter),True)
+            distances[i] = self.fstlib.bshortestdistance(sp, True)[0][1]
+             
+        return distances
 
 class ModuleDistancesPDTDirect(object):
     """ Computes distances from PDTs directly """
