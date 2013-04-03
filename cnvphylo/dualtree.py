@@ -571,7 +571,7 @@ class ModuleDistancesResolveAllelesPDT(object):
                 big_intersect = self.fstlib.bmass_intersect_quick_pdt(selected_sequences, detmin=False)
                 point = self.fstlib.bmap(self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(self.fstlib.bshortestpath_pdt(big_intersect)), True), map_type="rmweight")
                 
-                dist_to_others = self._compute_distance_to_others(point, sequences)
+                dist_to_others, point_edit = self._compute_distance_to_others(point, sequences)
                 ##self.log.writeln("Dist to others: %d" % dist_to_others.sum())
                 
                 ## modify distance matrix
@@ -581,7 +581,7 @@ class ModuleDistancesResolveAllelesPDT(object):
 
                 ## modify sequence list
                 sequences = [sequences[i] for i,_ in enumerate(sequences) if i not in top3]
-                sequences.append(point)
+                sequences.append(point_edit)
 
                 if len(sequences) <3: break
 
@@ -667,7 +667,7 @@ class ModuleDistancesResolveAllelesPDT(object):
             sp = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(inter),True)
             distances[i] = self.fstlib.bshortestdistance(sp, True)[0][1]
              
-        return distances
+        return (distances, candidate_edit)
 
 class ModuleDistancesPDTDirect(object):
     """ Computes distances from PDTs directly """
