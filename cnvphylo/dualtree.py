@@ -524,6 +524,39 @@ class ModuleDistancesResolveAllelesPDT(object):
         myfst = fst.factory.FSTFactory.create_fixed_length_hmm_from_counts(algo.posterior)
         return myfst
      
+    def _find_center_from_triples(self, distmat, input_sequences):
+        original_sequences = sequences = input_sequences[:]
+        D = distmat.copy()
+
+        while True:
+            ## now find the (at max) 10 most divergent sequences
+            order = numpy.argsort(D.sum(0))[::-1]
+            top3 = order[0:min(3, len(order))]
+        
+            ## now take those candidates and intersect them
+            selected_sequences = [sequences[i] for i in top3]
+        
+            big_intersect = self.fstlib.bmass_intersect_quick_pdt(selected_sequences, detmin=False)
+            point = self.fstlib.bmap(self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(self.fstlib.bshortestpath_pdt(big_intersect)), True), map_type="rmweight")
+            
+            dist_to_others, point_edit = self._compute_distance_to_others(point, sequences)
+            ##self.log.writeln("Dist to others: %d" % dist_to_others.sum())
+            
+            ## modify distance matrix
+            D = numpy.append(numpy.append(D, dist_to_others.reshape(1,len(dist_to_others)), 0), numpy.append(dist_to_others, 0).reshape(len(dist_to_others)+1,1), 1)
+            D = numpy.delete(D, top3, 0)
+            D = numpy.delete(D, top3, 1)
+        
+            ## modify sequence list
+            sequences = [sequences[i] for i,_ in enumerate(sequences) if i not in top3]
+            sequences.append(point_edit)
+        
+            if len(sequences) <3: break
+
+        dist,_ = self._compute_distance_to_others(point, original_sequences)
+        
+        return (point, dist.sum())
+
     def run(self, files, labels, diploid, working_dir):
         """ set candidate_based to True for the previous allele resolver based on shortest path candidates between all pairs """
 
@@ -558,37 +591,9 @@ class ModuleDistancesResolveAllelesPDT(object):
         if not self.candidate_based:
             projected_sequences = [self.fstlib.bproject(f) for f in composed_sequences]
 
-            D = distmat
-            sequences = projected_sequences
-            while True:
-                ## now find the (at max) 10 most divergent sequences
-                order = numpy.argsort(D.sum(0))[::-1]
-                top3 = order[0:min(3, len(order))]
+            center, center_dist = self._find_center_from_triples(distmat, projected_sequences)
+            self.log.writeln("Center found with distance %d" % center_dist)
 
-                ## now take those candidates and intersect them
-                selected_sequences = [sequences[i] for i in top3]
-
-                big_intersect = self.fstlib.bmass_intersect_quick_pdt(selected_sequences, detmin=False)
-                point = self.fstlib.bmap(self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(self.fstlib.bshortestpath_pdt(big_intersect)), True), map_type="rmweight")
-                
-                dist_to_others, point_edit = self._compute_distance_to_others(point, sequences)
-                ##self.log.writeln("Dist to others: %d" % dist_to_others.sum())
-                
-                ## modify distance matrix
-                D = numpy.append(numpy.append(D, dist_to_others.reshape(1,len(dist_to_others)), 0), numpy.append(dist_to_others, 0).reshape(len(dist_to_others)+1,1), 1)
-                D = numpy.delete(D, top3, 0)
-                D = numpy.delete(D, top3, 1)
-
-                ## modify sequence list
-                sequences = [sequences[i] for i,_ in enumerate(sequences) if i not in top3]
-                sequences.append(point_edit)
-
-                if len(sequences) <3: break
-
-            center = point
-
-            ##center = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(big_intersect), rmepsilon=True)
-        
             with open("%s/%s.bin" % (working_dir, CENTER_FILENAME), "wb") as fd_center:
                 fd_center.write(center)
 
