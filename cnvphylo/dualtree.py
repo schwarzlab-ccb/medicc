@@ -789,10 +789,10 @@ class ModuleAncestorsPerAllele(object):
         self.cnvtools.write_tree_files(combined_tree, TREE_FILENAME_COMBINED, output_dir = workingDir)
         
         ## now sum the profiles to retrieve the totalCN profiles
-        summed = [self.cnvtools.sum_sequences(a, b) for a, b in zip(int_seqsA, int_seqsB)]
-        for label in int_lblsA:
-            with open("%s/%s_totalCN.bin" % (workingDir, label), "w") as fd:
-                fd.write(summed[int_lblsA.index(label)])
+        ##summed = [self.cnvtools.sum_sequences(a, b) for a, b in zip(int_seqsA, int_seqsB)]
+        ##for label in int_lblsA:
+        ##   with open("%s/%s_totalCN.bin" % (workingDir, label), "w") as fd:
+        ##        fd.write(summed[int_lblsA.index(label)])
 
         return combined_tree
 
