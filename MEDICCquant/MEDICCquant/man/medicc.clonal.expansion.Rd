@@ -1,5 +1,5 @@
-\name{clonal.expansion}
-\alias{clonal.expansion}
+\name{medicc.clonal.expansion}
+\alias{medicc.clonal.expansion}
 %- Also NEED an '\alias' for EACH other topic documented here.
 \title{Determines the degree of clonal expansion from a MEDICC distance matrix}
 \description{
@@ -9,7 +9,7 @@
   the point cloud.
 }
 \usage{
-clonal.expansion(D, n = 30)
+medicc.clonal.expansion(D, n = 30)
 }
 %- maybe also 'usage' for other objects documented here.
 \arguments{

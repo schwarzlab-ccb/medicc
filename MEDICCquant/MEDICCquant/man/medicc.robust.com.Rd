@@ -1,5 +1,5 @@
-\name{robust.com}
-\alias{robust.com}
+\name{medicc.robust.com}
+\alias{medicc.robust.com}
 %- Also NEED an '\alias' for EACH other topic documented here.
 \title{
   Robust center of mass (COM)
@@ -8,7 +8,7 @@
   This function computes the robust center of mass for a set of points.
 }
 \usage{
-robust.com(X)
+medicc.robust.com(X)
 }
 %- maybe also 'usage' for other objects documented here.
 \arguments{

@@ -1,4 +1,4 @@
 import(kernlab, spatstat)
-export(read.medicc.distance, clonal.expansion, robust.com, medicc.princomp, medicc.dist.to.kernmat, test.for.star.topology)
+export(medicc.read.distance.matrix, medicc.clonal.expansion, medicc.robust.com, medicc.princomp, medicc.dist.to.kernmat, medicc.test.for.star.topology, medicc.test.for.molecular.clock)
 
 

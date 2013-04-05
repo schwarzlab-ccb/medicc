@@ -6,4 +6,8 @@ Thumbs.db
 *.exe
 *.pyproj
 *.d
+.RData
+.Rhistory
+.Rproj.user
+*.Rproj
 

@@ -1,8 +1,8 @@
-read.medicc.distance = function(filename) {
+medicc.read.distance.matrix = function(filename) {
   return(as.matrix(read.table(filename, row.names=1, skip=1)))
 }
 
-clonal.expansion=function(D, n=30){
+medicc.clonal.expansion=function(D, n=30){
   ## format distance matrix
   mydist=D
   if (any(is.na(mydist))) {
@@ -46,7 +46,7 @@ clonal.expansion=function(D, n=30){
   return(list(ce.index=L.stats.all, nsamples=nsamples, avgdist = avgdist, PPP=PPP))
 }
 
-robust.com = function(X) { ## robust center of mass
+medicc.robust.com = function(X) { ## robust center of mass
   if (nrow(X)<3) return(apply(X,2,mean))
   com=apply(X,2,mean)
   leave.out=which.max(as.matrix(dist(rbind(com,X)))[1,])-1
@@ -64,7 +64,7 @@ medicc.dist.to.kernmat = function(D) {
   return(as.kernelMatrix(exp(-mydist/max(mydist))))
 }
 
-test.for.star.topology = function(D) {
+medicc.test.for.star.topology = function(D) {
     Dtest = D ## use real distance matrices
 
     ## extract lower triangle matrix
@@ -96,6 +96,93 @@ test.for.star.topology = function(D) {
     prob=pchisq(res, df=length(p)-ncol(Dtest))
 
     return(1-prob) ## the p-value
+}
+
+medicc.test.for.molecular.clock = function(D, diploid=0) {
+    suppressWarnings(if (is.na(D)) return(NA))
+    
+    ## extract distances from diploid
+    idx = diploid
+    if (diploid<=0) {
+      idx=grep("diploid", rownames(D))
+      if (length(idx)==0) {
+        warning("Couldn't find diploid!")
+        return(NA)
+      }
+    }
+    p=D[idx,-idx] ## distances from diploid to all others but diploid
+    
+    
+    ## scale the residuals by the square root of their variance (their sd)
+    ## the estimates p are normal distributed with mean t (time of divergence) and variance t.
+    res=(mean(p) - p) / sqrt(p)
+    res= t(res) %*% res
+    
+    ## the sum of squared residuals is therefore chisquare distributed with |p| degrees
+    ## of freedom. (Tim Massingam, personal communication)
+    prob=pchisq(res, df=length(p))
+    
+    return(1-prob) ## the p-value
+}
+
+medicc.resample.distance.matrices = function(D, niter=100) {
+  result = list()
+  pb=txtProgressBar(min=0,max=niter,style=3)
+  for (s in 1:niter) {
+    setTxtProgressBar(pb,s)
+    Dnew = as.matrix(D)
+    for (i in 1:nrow(Dnew)) {
+      for (j in 1:i) {
+        Dnew[i,j] = rnorm(1, mean=Dnew[i,j], sd=sqrt(Dnew[i,j]))
+        Dnew[j,i] = Dnew[i,j]
+      }
+    }
+    Dnew[Dnew<0]=0
+    Dnew=round(Dnew)
+    Dnew = as.dist(Dnew)
+    result[[s]] = Dnew
+  }
+  return(result)
+}
+
+medicc.write.distance.matrix = function(D, filename, strict.phylip.labels=TRUE) {
+  text = .as.phylip.dist(D, strict.phylip.labels=strict.phylip.labels)
+  writeLines(text, con=filename)
+}
+
+.as.phylip.dist=function(d, labels = NULL, strict.phylip.labels=TRUE) {
+  if(class(d)=="list") {
+    text = lapply(d, .as.phylip.dist, labels, strict.phylip.labels)
+    return(do.call(c, text))
+  }
+  
+  if(class(d)!="dist" & class(d)!="matrix") {
+    warning("D must be distance object or matrix!")
+    return(NULL);
+  }
+  dm=as.matrix(d);
+  n=nrow(dm);
+  
+  if (is.null(labels)) {
+    labels = rownames(dm);
+    if (is.null(labels)) {
+      labels = as.character(1:n);
+    }
+  }
+  if (strict.phylip.labels) labels = sapply(labels, function(x){sprintf("%-10s",substr(x,1,10))});
+  dupes = duplicated(labels)
+  if (any(dupes)) {
+    labels[which(dupes)] = sprintf("%-10s",paste(substr(labels[which(dupes)],1,8),1:length(which(dupes)),sep=""))
+  }
+  
+  text=vector(mode="character");
+  text[1]=n;
+  
+  for (i in 1:n) {
+    text[i+1]=paste(labels[i],paste(dm[i,],collapse=" "),sep=" ");
+  }
+  
+  return(text);
 }
 
 .lower.triangle = function(M, include.diagonal=FALSE) {

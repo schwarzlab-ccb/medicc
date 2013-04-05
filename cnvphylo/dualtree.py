@@ -762,7 +762,7 @@ class ModuleAncestorsPerAllele(object):
 
     def run(self, tree, sequencesA, sequencesB, diploid, workingDir):
         """ second half of the calculation, reconstruct the ancestors for both alleles """
-        self.aligner_asymm = cnvtools.CNVAligner(workingDir, self.parent.app.config, ASYMM_EDIT_DIST_FST_NLS, self.log)
+        self.aligner_asymm = cnvtools.CNVAligner(workingDir, self.parent.app.config, ASYMM_EDIT_DIST_FST_LS, self.log)
         self.aligner_symm = cnvtools.CNVAligner(workingDir, self.parent.app.config, SYMM_EDIT_DIST_FST, self.log)
         self.cnvtools = cnvtools.CnvToolBox(workingDir, self.parent.app.config, self.log)
         self.diploid = diploid
