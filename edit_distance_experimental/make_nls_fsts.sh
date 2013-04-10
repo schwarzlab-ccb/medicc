@@ -21,8 +21,9 @@ cp ed_symm_nls_large.bin ed_symm_nls.bin
 ## now the non reversible fst with length scoring for ancestral reconstruction
 ../create_cnv_fst.py -c l ed_asymm_ls_step1.fst -a 01234 -z
 fstmake.sh ed_asymm_ls_step1.fst cnv.symbols > ed_asymm_ls_step1.bin 
-fst_multicmd.py -c fstcompose -r 4 ed_asymm_ls_step1.bin -s > ed_asymm_ls.bin
+fst_multicmd.py -c fstcompose -r 4 ed_asymm_ls_step1.bin -s > ed_asymm_ls_large.bin
 
+fstencode --encode_labels ed_asymm_ls_large.bin codex | fstdeterminize --delta=1 | fstminimize | fstencode --decode - codex | fstprint | fstcompile --keep_isymbols --keep_osymbols --isymbols=./cnv.symbols --osymbols=./cnv.symbols > ed_asymm_ls.bin
 
 
 #rm ed_asymm_nls_step1.*
