@@ -26,8 +26,9 @@ fst_multicmd.py -c fstcompose -r 4 ed_asymm_ls_step1.bin -s > ed_asymm_ls_large.
 fstencode --encode_labels ed_asymm_ls_large.bin codex | fstdeterminize --delta=1 | fstminimize | fstencode --decode - codex | fstprint | fstcompile --keep_isymbols --keep_osymbols --isymbols=./cnv.symbols --osymbols=./cnv.symbols > ed_asymm_ls.bin
 
 
-#rm ed_asymm_nls_step1.*
-#rm ed_asymm_ls_step1.*
-#rm ed_symm_nls_large.bin
+rm ed_asymm_nls_*
+rm ed_asymm_ls_step1.*
+rm ed_symm_nls_large.bin
+rm ed_asymm_ls_large.bin
 
 
