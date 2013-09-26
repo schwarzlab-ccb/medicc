@@ -34,14 +34,14 @@ void shortest_path(Fst<StdArc>* model, Fst<StdArc>* input, Fst<StdArc>* output, 
 
 	// Container for composition result.
 	cerr << "Composing input with model..." << flush;
-	ComposeFst<StdArc> middle = ComposeFst<StdArc>(*input,*model,co);
+	ComposeFst<StdArc> middle = ComposeFst<StdArc>(input_sorted,*model,co);
 	//StdVectorFst middle;
 	//Compose(*input, *model, &middle);
 	cerr << "done." << endl;
 
 	// Compose with output fst
 	cerr << "Composing composition with output..." << flush;
-	ComposeFst<StdArc> result = ComposeFst<StdArc>(middle,*output,co);
+	ComposeFst<StdArc> result = ComposeFst<StdArc>(middle,output_sorted,co);
 	//StdVectorFst result;
 	//Compose(middle, *output, &result);
 	cerr << "...done." << endl;
@@ -114,8 +114,9 @@ StdArc::Weight align(VectorFst<StdArc>* model, VectorFst<StdArc>* input, VectorF
 	shortest_path(model, input, output, &path);
 
 	vector<StdArc::Weight> distance;
+	cerr << "Computing shortest distance..." << flush;
 	ShortestDistance(path, &distance, false, mydelta);
-
+	cerr << "...done!" << endl;
 	return distance[0];
 }
 

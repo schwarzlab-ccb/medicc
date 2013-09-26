@@ -639,11 +639,11 @@ class ModuleDistancesResolveAllelesPDT(object):
                 fdA.write(self.fstlib.bcompile(fstA, acceptor=True))
             with open("%s/%s.bin" % (working_dir, filenameB), "wb") as fdB:
                 fdB.write(self.fstlib.bcompile(fstB, acceptor=True))
-            sequencesA.append(files[index])
-            sequencesB.append(files[index])
-            fastaA.append(">%s" % filenameA)
+            sequencesA.append(filenameA)
+            sequencesB.append(filenameB)
+            fastaA.append(">%s" % files[index])
             fastaA.append(alleleA)
-            fastaB.append(">%s" % filenameB)
+            fastaB.append(">%s" % files[index])
             fastaB.append(alleleB)
 
 
