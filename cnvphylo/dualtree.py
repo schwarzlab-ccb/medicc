@@ -620,8 +620,12 @@ class ModuleDistancesResolveAllelesPDT(object):
         sequencesA = []
         sequencesB = []
 
+        fastaA = []
+        fastaB = []
+
         ## now extract the two alleles from the sequence
         text_sequences = [self.fstlib.get_sequences(seq)[0][0] for seq in final_sequences]
+
         for index, seq in enumerate(text_sequences):
             splitstring = seq.split(ModuleSequencesAsPushdownAcceptors.SEPARATOR)
             assert(len(splitstring)==2)
@@ -635,9 +639,20 @@ class ModuleDistancesResolveAllelesPDT(object):
                 fdA.write(self.fstlib.bcompile(fstA, acceptor=True))
             with open("%s/%s.bin" % (working_dir, filenameB), "wb") as fdB:
                 fdB.write(self.fstlib.bcompile(fstB, acceptor=True))
-            sequencesA.append(filenameA)
-            sequencesB.append(filenameB)
-        
+            sequencesA.append(files[index])
+            sequencesB.append(files[index])
+            fastaA.append(">%s" % filenameA)
+            fastaA.append(alleleA)
+            fastaB.append(">%s" % filenameB)
+            fastaB.append(alleleB)
+
+
+        ## write fasta files
+        with open("%s/%s.fasta" %(working_dir, "allelesA"), "wb") as fdA:
+            fdA.write("\n".join(fastaA)+"\n")
+        with open("%s/%s.fasta" %(working_dir, "allelesB"), "wb") as fdB:
+            fdB.write("\n".join(fastaB)+"\n")
+
         ## build sums for total CN files;
         ## only first path is taken
         ## binaries_sum = [cnvtoolbox.sum_sequences(fst1, fst2) for fst1, fst2 in zip(sequencesA, sequencesB)]
