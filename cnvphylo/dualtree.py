@@ -970,8 +970,9 @@ class ModuleAncestorsPerAllele(object):
                 countmat, ambiguity = _to_count_matrix(algo)
                 ambiguities.append(ambiguity)
                 
-                with open(self.working_dir + "/" + label + ext + ".pdf", "wb") as fd_a:
-                    self.cnvtools.write_sequence_logo(countmat, ALPHABET, fd_a, name=label+suffix)
+                if self.write_sequence_logo:
+                    with open(self.working_dir + "/" + label + ext + ".pdf", "wb") as fd_a:
+                        self.cnvtools.write_sequence_logo(countmat, ALPHABET, fd_a, name=label+suffix)
     
             return (ambiguities[0], ambiguities[1], textseqs[0], textseqs[1]) 
 
