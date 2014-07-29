@@ -20,7 +20,6 @@ import scipy
 from StringIO import StringIO
 import fst.io 
 import fst.algos
-import weblogolib
 from cnvphylo import *
 import threading
 import shutil
@@ -187,6 +186,8 @@ class CnvToolBox(object):
         
         
     def write_sequence_logo(self, count_matrix, alphabet, fout, name="Profile Logo"):
+        import weblogolib
+
         """ creates a sequence logo """
         data = weblogolib.LogoData.from_counts("".join(alphabet), count_matrix)
         options = weblogolib.LogoOptions()

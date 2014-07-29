@@ -98,6 +98,8 @@ class DualTreeFactory(object):
                           default=False, help = "reconstruct ancestors only (needs full directory tree from previous -s run)")
         parser.add_option("-j", "--neighbour-joining", action="store_true", dest = "use_nj",
                           default = False, help = "use neighbor joining for tree reconstruction instead of Fitch Margoliash (disables clock)")
+        parser.add_option("", "--disable-logo", action="store_true", dest = "disable_logo",
+                          default = False, help = "do not create sequence logos")
         
         return parser
     
@@ -129,7 +131,7 @@ class DualTreeFactory(object):
         
         ## choose correct ancestor module
         if not options.short:
-            algo.ancestorModule = ModuleAncestorsPerAllele(algo, False)
+            algo.ancestorModule = ModuleAncestorsPerAllele(algo, False, not options.disable_logo)
         
         return algo
         
@@ -759,12 +761,13 @@ class ModuleTreeFitchMargoliash(object):
         return fitch.tree
          
 class ModuleAncestorsPerAllele(object):
-    def __init__(self, parent, use_alternative_reconstruction):
+    def __init__(self, parent, use_alternative_reconstruction, write_sequence_logo):
         self.parent = parent
         self.log = self.parent.app.log
 
         ## options
         self.alternative_reconstruction = use_alternative_reconstruction
+        self.write_sequence_logo = write_sequence_logo
 
         self.NodeInfo = collections.namedtuple("NodeInfo", ["approx_full", "approx_split", "exact", "estimate"])
         
