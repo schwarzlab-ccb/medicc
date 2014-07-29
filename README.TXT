@@ -10,7 +10,7 @@ Requirements:
 
 Installation:
 * Navigate to the "medicc_binaries" subfolder, create binary folder using "mkdir bin" if it does not exist, then compile using "make" under Cygwin or Unix
-* Navigate to the FST Framework/cExtensions subfolder (e.g lib/fstframework/cExtensions), create binary folder using "mkdir bin" if it does not exist, then compile using "make" under Cygwin or Unix
+* Navigate to the FST Framework/cExtensions subfolder (e.g lib/fstframework/cExtensions), compile using "make" under Cygwin or Unix
 * Main executable "medicc.py" takes two arguments (+options):
 	1) Description file indicating the position of the major and minor CNV sequences
 	2) Output directory
