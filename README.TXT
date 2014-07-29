@@ -1,7 +1,12 @@
 #### MEDICC - Minimum Event Distance for Intra-tumour Copy number Comparisons ####
 
-Requirements:
-* Cygwin on Windows
+
+Download:
+* Pull the MEDICC repository using "git pull https://rfs@bitbucket.org/rfs/medicc.git"
+* Navigate into the "medicc/lib" subfolder and pull the FSTFramework respository using "git pull https://rfs@bitbucket.org/rfs/medicc.git"
+
+Other requirements:
+* Unix style operating system or Cygwin on Windows
 * Python 2.7x with Biopython, Numpy/Scipy, weblogolib 3.3 (the latter should be available via "easy_install weblogo==3.3")
 
 ! Make sure you use weblogolib 3.3 for now, not the new 3.4 version in which function calls have changed without it being mentioned in the changelog.
@@ -10,10 +15,11 @@ Requirements:
 ! errors that result from the weblogolib, please run medicc with the --disable-logo flag to prevent import and execution of weblogolib related code. As a result
 ! no weblogos will be created for the ancestral state reconstruction.
 
-* OpenFST 1.3.2 (http://www.openfst.org) compiled and in your PATH (please ./configure with at least --enable-pdt and --enable-far flags)
+* OpenFST 1.3.2 (http://www.openfst.org) compiled and in your PATH. You must ./configure OpenFST with at least the --enable-pdt and --enable-far flags.
+
+! Use this exact version of OpenFST, in particular the new OpenFST versions do not seem to compile on cygwin anymore.
+
 * Phylip (http://evolution.genetics.washington.edu/phylip.html) compiled and in your PATH
-* FST Framework (git clone git@bitbucket.org:rfs/fstframework.git) and in your PYTHONPATH
-(ideally pull it into the "medicc/libs" subdirectory)
 
 Installation:
 * Navigate to the "medicc_binaries" subfolder, create binary folder using "mkdir bin" if it does not exist, then compile using "make" under Cygwin or Unix
@@ -29,6 +35,17 @@ Installation:
 	2) Output directory
   For an example see the "examples" subfolder
 
+Test:
+
 To check the installation run from the medicc folder
 
+./medicc.py --help
+
+If that succeeds, run the test examples using:
+
 ./medicc.py examples/example1/desc.txt examples/example1.out -v
+
+In case of problems or questions, contact me at rfs32@cam.ac.uk
+
+
+July 2014, Roland Schwarz
