@@ -11,6 +11,12 @@ Requirements:
 Installation:
 * Navigate to the "medicc_binaries" subfolder, create binary folder using "mkdir bin" if it does not exist, then compile using "make" under Cygwin or Unix
 * Navigate to the FST Framework/cExtensions subfolder (e.g lib/fstframework/cExtensions), compile using "make" under Cygwin or Unix
+
+! The OpenFST make files install parts of the OpenFST shared libraries in a "fst" subfolder under the chosen install prefix, by default /usr/local/lib/fst 
+! You need to make sure this folder is part of both the runtime link search path (e.g. add it to ldconfig) as well as the compile time link search path.
+! For the latter there is a variable in the cExtensions makefile that sets the -L flag that is passed to the linker. It is by default set to /usr/local/lib/fst.
+! In case of a custom install path to the OpenFST libraries this makefile might need editing depending on your flavor of *nix and your system configuration.
+
 * Main executable "medicc.py" takes two arguments (+options):
 	1) Description file indicating the position of the major and minor CNV sequences
 	2) Output directory
