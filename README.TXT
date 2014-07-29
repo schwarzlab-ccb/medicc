@@ -2,7 +2,14 @@
 
 Requirements:
 * Cygwin on Windows
-* Python 2.7x with Biopython, Numpy/Scipy, weblogolib (the latter should be available via "easy_install weblogo")
+* Python 2.7x with Biopython, Numpy/Scipy, weblogolib 3.3 (the latter should be available via "easy_install weblogo==3.3")
+
+! Make sure you use weblogolib 3.3 for now, not the new 3.4 version in which function calls have changed without it being mentioned in the changelog.
+! There is apparently an incompatibility between weblogolib 3.3 and Ghostscript 9.10 as included in the latest Ubuntu release. Before weblogolib 3.4 is the default
+! version on all platforms (my Windows easy_install still pulls 3.3 by default and doesn't find 3.4), there is little we can do. Should you encounter runtime
+! errors that result from the weblogolib, please run medicc with the --disable-logo flag to prevent import and execution of weblogolib related code. As a result
+! no weblogos will be created for the ancestral state reconstruction.
+
 * OpenFST 1.3.2 (http://www.openfst.org) compiled and in your PATH (please ./configure with at least --enable-pdt and --enable-far flags)
 * Phylip (http://evolution.genetics.washington.edu/phylip.html) compiled and in your PATH
 * FST Framework (git clone git@bitbucket.org:rfs/fstframework.git) and in your PYTHONPATH
