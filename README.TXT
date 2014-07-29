@@ -2,8 +2,8 @@
 
 Requirements:
 * Cygwin on Windows
-* Python 2.7x with Biopython, Numpy/Scipy, weblogolib
-* OpenFST 1.3.2 (http://www.openfst.org) compiled and in your PATH
+* Python 2.7x with Biopython, Numpy/Scipy, weblogolib (the latter should be available via "easy_install weblogo")
+* OpenFST 1.3.2 (http://www.openfst.org) compiled and in your PATH (please ./configure with at least --enable-pdt and --enable-far flags)
 * Phylip (http://evolution.genetics.washington.edu/phylip.html) compiled and in your PATH
 * FST Framework (git clone git@bitbucket.org:rfs/fstframework.git) and in your PYTHONPATH
 (ideally pull it into the "medicc/libs" subdirectory)
