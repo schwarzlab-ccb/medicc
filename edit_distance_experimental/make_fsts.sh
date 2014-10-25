@@ -1,8 +1,15 @@
 #!/bin/bash
 
+## make xt fst
+../create_cnv_fst.py -c m ed_asymm_nls_step1_xt.fst -a 0123456789a -x -s cnv.symbols
+fstmake.sh ed_asymm_nls_step1_xt.fst cnv.symbols > ed_asymm_nls_step1_xt.bin 
+fst_multicmd.py -c fstcompose -r 15 ed_asymm_nls_step1_xt.bin -ms > ed_asymm_nls_xt.bin
+fstinvert ed_asymm_nls_xt.bin | fstarcsort --sort_type="olabel" | fstcompose - ed_asymm_nls_xt.bin > ed_symm_nls_large_xt.bin
+fstencode_and_minimize.sh ed_symm_nls_large_xt.bin > ed_symm_nls_xt.bin
+rm ed_symm_nls_large_xt.bin
 
 ## first create the irreversible FST for pairwise distances
-../create_cnv_fst.py -c m -a 01234 -zx -s cnv.symbols -p pdtparens.txt -n 1024 ed_asymm_nls_step1.fst 
+../create_cnv_fst.py -c m -a 01234 -zx -p pdtparens.txt -n 1024 ed_asymm_nls_step1.fst 
 ##fstmake.sh ed_asymm_nls_step1.fst cnv.symbols > ed_asymm_nls_step1.bin 
 fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols ed_asymm_nls_step1.fst > ed_asymm_nls_step1.bin
 
@@ -24,6 +31,7 @@ fstmake.sh ed_asymm_ls_step1.fst cnv.symbols > ed_asymm_ls_step1.bin
 fst_multicmd.py -c fstcompose -r 4 ed_asymm_ls_step1.bin -s > ed_asymm_ls_large.bin
 
 fstencode --encode_labels ed_asymm_ls_large.bin codex | fstdeterminize --delta=1 | fstminimize | fstencode --decode - codex | fstprint | fstcompile --keep_isymbols --keep_osymbols --isymbols=./cnv.symbols --osymbols=./cnv.symbols > ed_asymm_ls.bin
+
 
 
 rm ed_asymm_nls_*

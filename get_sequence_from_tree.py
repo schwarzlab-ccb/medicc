@@ -1,4 +1,4 @@
-#!/usr/bin/python
+#!env python
 
 '''
 Created on 22 Sep 2011
@@ -7,11 +7,11 @@ Created on 22 Sep 2011
 '''
 import sys
 import Bio.Phylo
-import commons.tools.log
+#import commons.tools.log
 import optparse
 import cnvphylo
 
-LOG = commons.tools.log.Log()
+#LOG = commons.tools.log.Log()
 
 
 def main():
@@ -24,6 +24,8 @@ def main():
                       help="get allele A")
     parser.add_option("-b", "--allele_b", action="store_true", dest="allele_b", default=False,
                       help="get allele B")
+    parser.add_option("-t", "--total", action="store_true", dest="total", default=False,
+                      help="sum A and B to total CN")
     parser.add_option("-n", "--number_of_sequences", action="store", dest="nseqs", default=-1, type="int",
                       help="number of sequences to report, defaults to all (-1)")
     parser.add_option("-l", "--no-label", action="store_true", dest="no_label", default=False,
@@ -45,7 +47,10 @@ def main():
     countPrints = 0
     countClades = 0
     for clade in tree.find_clades(name=sequenceID):
-        countClades += 1
+        seqA = ""
+        seqB = ""
+        idA = ""
+        idB = ""
         for seqobj in clade.sequences:
             symb = seqobj.symbol
             id = seqobj.accession.value
@@ -53,12 +58,29 @@ def main():
                 seq = seqobj.name.replace("X", "")
             else:
                 seq = seqobj.name
+            if symb == "A":
+                seqA = seq
+                idA = id
+            elif symb == "B":
+                seqB = seq
+                idB = id
+
             do_print = (symb == "A" and options.allele_a) or (symb == "B" and options.allele_b)
-            if do_print and (countPrints < options.nseqs or options.nseqs < 0): 
+            if do_print and (countClades < options.nseqs or options.nseqs < 0): 
                 if not options.no_label:
                     print ">%s" % id
                 print seq
                 countPrints += 1
+        if options.total:
+            t = [str(int(seqA[i]) + int(seqB[i])) if seqA[i] != "X" else "X" for i in range(len(seqA)) ]
+            totseq = "".join(t)
+            if (countClades < options.nseqs or options.nseqs < 0): 
+                if not options.no_label:
+                    print ">%s_plus_%s" % (idA, idB)
+                print totseq
+                countPrints += 1
+
+        countClades += 1            
 
     print >> sys.stderr, "%d clades found" % countClades
 # ======================================================================    

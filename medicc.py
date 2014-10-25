@@ -1,4 +1,4 @@
-#!/usr/bin/python
+#!env python
 
 '''
 Created on 16 Apr 2011
@@ -33,9 +33,6 @@ import subprocess
 from subprocess import Popen 
 import shlex
 from cnvphylo.dualtree import *
-
-
-
 
 LOG = log.Log()
 

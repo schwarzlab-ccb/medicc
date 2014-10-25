@@ -1,4 +1,4 @@
-#!/usr/bin/python
+#!ENV python
 """ Create kernel fsts for CNV project (separate signal and noise parts) """
 
 import sys

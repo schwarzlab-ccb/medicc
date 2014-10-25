@@ -183,7 +183,8 @@ class ReconstructionAlgorithm(object):
     * sequence compilation module (choices are "as dual acceptors", "as sum of major and minor")
     * distance computation (and allele resolving) module 
             (choices are "individual alleles", "direct from dual", "direct from major/minor")
-    * ancestor inference module (choices are "from individual alleles") """
+    * ancestor inference module (choices are "from individual alleles").
+    * A module always waorks on one major/minor pair. """
         
     def __init__(self, app, sequence_module = None, distance_module = None, tree_module = None, ancestor_module = None):
         self.app = app
@@ -407,28 +408,20 @@ class ModuleSequencesAsSumOfMajorAndMinor(object):
     """ Sequence module that compiles sequences as the sum of major and minor """
     
     def __init__(self, container, input_format, diploid):
-        ## input
-        self.major_cn_file = container.app.major_cn_file
-        self.minor_cn_file = container.app.minor_cn_file
-        
-        ## output
-        self.results = container.computation_results
-                
-        ## environment
-        self.working_dir = container.app.working_dir
-        
         ## options
+        self.parent = container
         self.input_format = input_format
         self.diploid = diploid
         
         ## tools
-        self.cnvtools = container.app.cnvtools
         self.log = container.app.log
 
-    def run(self):    
+    def run(self, majorFilename, minorFilename, workingDir):
         ## step 1: turn major and minor CN files into summed files
-        
-        fst_name_tuples = zip(*self._sum_sequences())
+
+        self.cnvtoolbox = cnvtools.CnvToolBox(workingDir, self.parent.app.config, self.log)
+                
+        fst_name_tuples = zip(*self._sum_sequences(majorFilename, minorFilename))
 
         if not fst_name_tuples:
             return
@@ -436,8 +429,11 @@ class ModuleSequencesAsSumOfMajorAndMinor(object):
         filenames = fst_name_tuples[0]
         textFSTs = fst_name_tuples[1]
 
+        if not os.path.exists(workingDir):
+            os.mkdir(workingDir)
+
         for filename in filenames:
-            output_path = "%s/%s.fst" % (self.working_dir, filename)
+            output_path = "%s/%s.fst" % (workingDir, filename)
             if os.path.exists(output_path):
                 self.log.writeln("Warning! File %s.fst already exists! Replacing..." % filename)
             with open(output_path, "w") as fd_out:
@@ -445,28 +441,28 @@ class ModuleSequencesAsSumOfMajorAndMinor(object):
 
         ## step 1b: resolve the diploid
         try:
-            self.results.diploid = self.cnvtools.identify_diploid(self.diploid)
+            diploid = self.cnvtoolbox.identify_diploid(self.diploid)
         except CnvToolsError as ex:
-            self.results.diploid = None
+            diploid = None
             self.log.writeln("Warning: " + ex.message)
         
         ## step 2: compile the FSAs
-        binaryFSTs = [self.cnvtools.bcompile(f, acceptor=True) for f in textFSTs]
+        binaryFSTs = [self.cnvtoolbox.bcompile(f, acceptor=True) for f in textFSTs]
 
         for i in range(0, len(filenames)):
-            with open("%s/%s.bin" % (self.working_dir, filenames[i]), "wb") as fd_bin:
+            with open("%s/%s.bin" % (workingDir, filenames[i]), "wb") as fd_bin:
                 fd_bin.write(binaryFSTs[i])
 
-        self.results.files = (filenames, filenames)
+        return (filenames, filenames, diploid)
 
-    def _sum_sequences(self):
+    def _sum_sequences(self, major_cn_file, minor_cn_file):
         textFSTs = list()
         
-        with open(self.major_cn_file, "r") as fd_major:
+        with open(major_cn_file, "r") as fd_major:
             seqs_major = [record for record in Bio.SeqIO.parse(fd_major, self.input_format)]
             idx_major = [s.id for s in seqs_major]
             
-        with open(self.minor_cn_file, "r") as fd_minor:
+        with open(minor_cn_file, "r") as fd_minor:
             seqs_minor = [record for record in Bio.SeqIO.parse(fd_minor, self.input_format)]
             idx_minor = [s.id for s in seqs_minor]
 
@@ -482,7 +478,7 @@ class ModuleSequencesAsSumOfMajorAndMinor(object):
         for cur_major in seqs_major:
             cur_minor = seqs_minor[idx_minor.index(cur_major.id)]
             
-            text_sum = self.cnvtools.sum_text_sequences(cur_major, cur_minor)
+            text_sum = self.cnvtoolbox.sum_text_sequences(cur_major, cur_minor)
             
             fst_sum = FSTFactory.create_fixed_length_hmm_from_sequences([text_sum,], ALPHABET, pseudo_counts=0)
             
@@ -726,6 +722,22 @@ class ModuleDistancesPDTDirect(object):
             fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distmat, labels, sort=True))
 
         return (distmat, None, None)
+
+class ModuleDistancesTotalCN(object):
+    """ Computes distances over the total CN,i.e. major + minor """
+    
+    def __init__(self, algo):
+        self.parent = algo
+        self.log = self.parent.app.log
+        self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
+    
+    def run(self, files, labels,  diploid, workingDir):
+        
+        aligner = CNVAligner(workingDir, self.parent.app.config, SYMM_EDIT_DIST_FST_XT, self.parent.app.log)
+
+        distances = aligner.align_pairwise(files)
+
+        return (distances, None, None)
 
 class ModuleTreeNeighbourJoining(object):
     def __init__(self, parent):
