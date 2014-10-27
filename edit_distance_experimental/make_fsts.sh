@@ -1,7 +1,12 @@
 #!/bin/bash
 
 ## make xt fst
-../create_cnv_fst.py -c m ed_asymm_nls_step1_xt.fst -a 0123456789a -x -s cnv.symbols
+## create only symbol table
+../create_cnv_fst.py -c m -a 0123456789a -zx -p pdtparens.txt -n 1024 -s cnv.symbols tmp.fst 
+rm tmp.fst
+
+
+../create_cnv_fst.py -c m ed_asymm_nls_step1_xt.fst -a 0123456789a -x
 fstmake.sh ed_asymm_nls_step1_xt.fst cnv.symbols > ed_asymm_nls_step1_xt.bin 
 fst_multicmd.py -c fstcompose -r 15 ed_asymm_nls_step1_xt.bin -ms > ed_asymm_nls_xt.bin
 fstinvert ed_asymm_nls_xt.bin | fstarcsort --sort_type="olabel" | fstcompose - ed_asymm_nls_xt.bin > ed_symm_nls_large_xt.bin
