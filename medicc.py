@@ -70,7 +70,7 @@ def main():
         
         cnvdata = list()
         for line in lines:
-            label, major_cn, minor_cn = line.split(" ")
+            label, major_cn, minor_cn = line.split()
             if not os.path.isabs(major_cn):
                 major_cn = path + "/" + major_cn
             if not os.path.isabs(minor_cn):
