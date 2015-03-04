@@ -60,7 +60,7 @@ class NeighbourJoining(object):
             internal_node_count = len(internal_node_list) + 1
             ancestor_filename = "internal_%d" % internal_node_count
         
-            clade_ancestor = Bio.Phylo.PhyloXML.Clade(branch_length=-1)
+            clade_ancestor = Bio.Phylo.PhyloXML.Clade(branch_length=0)
             clade_ancestor.name = ancestor_filename
             
             try:
