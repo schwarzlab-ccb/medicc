@@ -99,6 +99,8 @@ class DualTreeFactory(object):
                           default = False, help = "use neighbor joining for tree reconstruction instead of Fitch Margoliash (disables clock)")
         parser.add_option("", "--disable-logo", action="store_true", dest = "disable_logo",
                           default = False, help = "do not create sequence logos")
+        parser.add_option("", "--asymmetric", action="store_true", dest = "asymmetric",
+                          default = False, help = "compute asymmetric distances, implies -s")
         
         return parser
 
@@ -126,6 +128,10 @@ class DualTreeFactory(object):
     def create_reconstruction_algorithm(cls, theapp, options):
         algo = ReconstructionAlgorithm(theapp)
         
+        ## in case of asymmetric distance or total CN, imply --short
+        if options.no_resolve_total or options.asymmetric:
+            options.short = True
+
         # choose correct sequence module
         if not options.ancestor_only:
             if options.no_resolve_total:
@@ -137,7 +143,7 @@ class DualTreeFactory(object):
             if options.no_resolve_total:
                 algo.distanceModule = ModuleDistancesTotalCN(algo)
             else: ## resolve and compute distances
-                algo.distanceModule = ModuleDistancesPerAllele(algo)
+                algo.distanceModule = ModuleDistancesPerAllele(algo, options.asymmetric)
 
         if options.use_nj:
             algo.treeModule = ModuleTreeNeighbourJoining(algo)
@@ -651,17 +657,18 @@ class ModuleSequencesRead(object):
 class ModuleDistancesPerAllele(object):
     """ Computes distances as the sum of the distances of the two alleles """
 
-    def __init__(self, parent):
+    def __init__(self, parent, asymmetric):
         self.parent = parent
         self.log = self.parent.app.log
-
+        self.asymmetric = asymmetric
         self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
-        self.aligner = None
 
     def run(self, files, labels, working_dir):
 
-        self.aligner = cnvtools.CNVAligner(working_dir, self.parent.app.config, ASYMM_EDIT_DIST_FST_NLS, logger=self.parent.app.log)
-        aligner_symm = cnvtools.CNVAligner(working_dir, self.parent.app.config, SYMM_EDIT_DIST_FST, logger=self.parent.app.log)
+        if self.asymmetric:
+            aligner = cnvtools.CNVAligner(working_dir, self.parent.app.config, ASYMM_EDIT_DIST_FST_NLS, logger=self.parent.app.log, asymmetric=True)
+        else:
+            aligner = cnvtools.CNVAligner(working_dir, self.parent.app.config, SYMM_EDIT_DIST_FST, logger=self.parent.app.log, asymmetric=False)
 
         nseqs = len(files)
     
@@ -669,8 +676,8 @@ class ModuleDistancesPerAllele(object):
         sequencesB = ["%s_B" % f for f in files]
 
         ## run the algorithm
-        distancesA = aligner_symm.align_pairwise(sequencesA)
-        distancesB = aligner_symm.align_pairwise(sequencesB)    
+        distancesA = aligner.align_pairwise(sequencesA)
+        distancesB = aligner.align_pairwise(sequencesB)    
         distances = distancesA + distancesB
          
         with open(working_dir + "/" + DISTANCE_FILENAME_A, "w") as fd_distance:
@@ -681,17 +688,6 @@ class ModuleDistancesPerAllele(object):
             fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, labels, sort=True))
        
         return (distances, sequencesA, sequencesB)
-
-    def _compute_distance_to_others(self, candidate, projected):
-        ##candidate_edit = self.aligner.projectPDT(candidate, minimize=True, from_right=True)
-        candidate_edit = self.fstlib.barcsort(self.fstlib.bdetmin(self.fstlib.bproject(self.fstlib.bcompose(ASYMM_EDIT_DIST_FST_NLS, candidate))), "ilabel")
-        distances = numpy.zeros(len(projected))
-        for i,p in enumerate(projected):
-            inter = self.fstlib.bcompose_pdt(p, candidate_edit)
-            sp = self.fstlib.bdetmin(self.fstlib.bshortestpath_pdt(inter),True)
-            distances[i] = self.fstlib.bshortestdistance(sp, True)[0][1]
-             
-        return (distances, candidate_edit)
 
 class ModulePhaseAllelesPDT(object):
     """ Computes distances from dual acceptors by resolving the alleles first and

@@ -22,7 +22,6 @@ Other requirements:
 * Phylip (http://evolution.genetics.washington.edu/phylip.html) compiled and in your PATH
 
 Installation:
-* Navigate to the "medicc_binaries" subfolder, create binary folder using "mkdir bin" if it does not exist, then compile using "make" under Cygwin or Unix
 * Navigate to the FST Framework/cExtensions subfolder (e.g lib/fstframework/cExtensions), compile using "make" under Cygwin or Unix
 
 ! The OpenFST make files install parts of the OpenFST shared libraries in a "fst" subfolder under the chosen install prefix, by default /usr/local/lib/fst 
