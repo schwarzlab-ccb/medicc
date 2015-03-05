@@ -41,8 +41,8 @@ Running & Testing:
 
 Please cite:
 
-PLoS Comput Biol. 2014 Apr 17;10(4):e1003535. doi: 10.1371/journal.pcbi.1003535.
-**Phylogenetic quantification of intra-tumour heterogeneity.**
+PLoS Comput Biol. 2014 Apr 17;10(4):e1003535. doi: 10.1371/journal.pcbi.1003535.  
+**Phylogenetic quantification of intra-tumour heterogeneity.**  
 Schwarz RF, Trinh A, Sipos B, Brenton JD, Goldman N, Markowetz F.
 
 PLoS Med. 2015 Feb 24;12(2):e1001789. doi: 10.1371/journal.pmed.1001789.
@@ -50,5 +50,3 @@ PLoS Med. 2015 Feb 24;12(2):e1001789. doi: 10.1371/journal.pmed.1001789.
 Schwarz RF, Ng CK, Cooke SL, Newman S, Temple J, Piskorz AM, Gale D, Sayal K, Murtaza M, Baldwin PJ, Rosenfeld N, Earl HM, Sala E, Jimenez-Linan M, Parkinson CA, Markowetz F, Brenton JD.
 
 March 2015, Roland Schwarz
-
-
