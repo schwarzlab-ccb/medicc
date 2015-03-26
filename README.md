@@ -18,16 +18,6 @@
 * Navigate to the "medicc_binaries" subfolder, create binary folder using "mkdir bin" if it does not exist, then compile using "make" under Cygwin or Unix
 * Navigate to the FST Framework/cExtensions subfolder (e.g lib/fstframework/cExtensions), compile using "make" under Cygwin or Unix
 
-## Troubleshooting: ##
-
-* The OpenFST make files install parts of the OpenFST shared libraries in a "fst" subfolder under the chosen install prefix, by default /usr/local/lib/fst 
-You need to make sure this folder is part of both the runtime link search path (e.g. add it to ldconfig) as well as the compile time link search path.
-For the latter there is a variable in the cExtensions makefile that sets the -L flag that is passed to the linker. It is by default set to /usr/local/lib/fst.
-In case of a custom install path to the OpenFST libraries this makefile might need editing depending on your flavor of *nix and your system configuration.
-* Make sure you use weblogolib 3.3 for now, not the new 3.4 version in which function calls have changed without it being mentioned in the changelog.
-* There is apparently an incompatibility between weblogolib 3.3 and Ghostscript 9.10 as included in the latest Ubuntu release. Before weblogolib 3.4 is the default version on all platforms (my Windows easy_install still pulls 3.3 by default and doesn't find 3.4), there is little we can do. Should you encounter runtime errors that result from the weblogolib, please run medicc with the --disable-logo flag to prevent import and execution of weblogolib related code. As a result no weblogos will be created for the ancestral state reconstruction.
-* Make sure you use Biopython 1.62 for now, as they have repeatedly broken their own backwards compatibility with the tree IO routines. According to reports from users MEDICC doesn't work with the 1.64 version. I'll fix that as soon as possible.
-
 ## Running & Testing: ##
 
 * Main executable "medicc.py" takes two arguments (+options):
@@ -41,6 +31,16 @@ In case of a custom install path to the OpenFST libraries this makefile might ne
 ./medicc.py examples/example1/desc.txt examples/example1.out -v
 
 * In case of problems or questions, contact me at rfs32@cam.ac.uk
+
+## Troubleshooting: ##
+
+* The OpenFST make files install parts of the OpenFST shared libraries in a "fst" subfolder under the chosen install prefix, by default /usr/local/lib/fst 
+You need to make sure this folder is part of both the runtime link search path (e.g. add it to ldconfig) as well as the compile time link search path.
+For the latter there is a variable in the cExtensions makefile that sets the -L flag that is passed to the linker. It is by default set to /usr/local/lib/fst.
+If you install the OpenFST libraries to a custom location the cExtensions makefile needs to be edited to match that.
+* Make sure you use weblogolib 3.3 for now, not the new 3.4 version in which function calls have changed without it being mentioned in the changelog.
+* There is apparently an incompatibility between weblogolib 3.3 and Ghostscript 9.10 as included in the latest Ubuntu release. Before weblogolib 3.4 is the default version on all platforms (Windows easy_install still pulls 3.3 by default and doesn't find 3.4), there is little we can do. Should you encounter runtime errors that result from the weblogolib, please run medicc with the --disable-logo flag to prevent import and execution of weblogolib related code. As a result no weblogos will be created for the ancestral state reconstruction.
+* Make sure you use Biopython 1.62 for now, as there seems to be a backcompatibility issue with the new version and the tree IO routines. According to reports from users MEDICC doesn't work with the 1.64 version. I'll fix that as soon as possible.
 
 ## Please cite: ##
 
