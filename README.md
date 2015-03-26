@@ -9,14 +9,9 @@
 ## Other requirements: ##
 
 * Unix style operating system or Cygwin on Windows
-* Python 2.7x with Biopython, Numpy/Scipy, weblogolib 3.3 (the latter should be available via "easy_install weblogo==3.3")
+* Python 2.7x with Biopython 1.62, Numpy/Scipy, weblogolib 3.3 (the latter should be available via "easy_install weblogo==3.3")
 * OpenFST 1.3.2 (http://www.openfst.org) compiled and in your PATH. You must ./configure OpenFST with at least the --enable-pdt and --enable-far flags. Use this exact version of OpenFST, in particular the new OpenFST versions do not seem to compile on cygwin anymore.
 * Phylip (http://evolution.genetics.washington.edu/phylip.html) compiled and in your PATH
-
-## Troubleshooting: ##
-
-Make sure you use weblogolib 3.3 for now, not the new 3.4 version in which function calls have changed without it being mentioned in the changelog.
-There is apparently an incompatibility between weblogolib 3.3 and Ghostscript 9.10 as included in the latest Ubuntu release. Before weblogolib 3.4 is the default version on all platforms (my Windows easy_install still pulls 3.3 by default and doesn't find 3.4), there is little we can do. Should you encounter runtime errors that result from the weblogolib, please run medicc with the --disable-logo flag to prevent import and execution of weblogolib related code. As a result no weblogos will be created for the ancestral state reconstruction.
 
 ## Installation: ##
 
@@ -25,10 +20,13 @@ There is apparently an incompatibility between weblogolib 3.3 and Ghostscript 9.
 
 ## Troubleshooting: ##
 
-The OpenFST make files install parts of the OpenFST shared libraries in a "fst" subfolder under the chosen install prefix, by default /usr/local/lib/fst 
+* The OpenFST make files install parts of the OpenFST shared libraries in a "fst" subfolder under the chosen install prefix, by default /usr/local/lib/fst 
 You need to make sure this folder is part of both the runtime link search path (e.g. add it to ldconfig) as well as the compile time link search path.
 For the latter there is a variable in the cExtensions makefile that sets the -L flag that is passed to the linker. It is by default set to /usr/local/lib/fst.
 In case of a custom install path to the OpenFST libraries this makefile might need editing depending on your flavor of *nix and your system configuration.
+* Make sure you use weblogolib 3.3 for now, not the new 3.4 version in which function calls have changed without it being mentioned in the changelog.
+* There is apparently an incompatibility between weblogolib 3.3 and Ghostscript 9.10 as included in the latest Ubuntu release. Before weblogolib 3.4 is the default version on all platforms (my Windows easy_install still pulls 3.3 by default and doesn't find 3.4), there is little we can do. Should you encounter runtime errors that result from the weblogolib, please run medicc with the --disable-logo flag to prevent import and execution of weblogolib related code. As a result no weblogos will be created for the ancestral state reconstruction.
+* Make sure you use Biopython 1.62 for now, as they have repeatedly broken their own backwards compatibility with the tree IO routines. According to reports from users MEDICC doesn't work with the 1.64 version. I'll fix that as soon as possible.
 
 ## Running & Testing: ##
 
