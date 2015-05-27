@@ -43,6 +43,9 @@ If you install the OpenFST libraries to a custom location the cExtensions makefi
 * **Biopython:** Make sure you use Biopython 1.62 for now, as there seems to be a backcompatibility issue with the new version and the tree IO routines. According to reports from users MEDICC doesn't work with the 1.64 version. I'll fix that as soon as possible.
 * **Phylip:** There seems to be an installation of PHYLIP that does not contain separate "fitch", "kitsch" and "neighbor" executables, which MEDICC will look for. Instead in these installations the programs are called using "phylip fitch" commands and similar. This will lead to MEDICC not finding the executables. As a workaround, put shell scripts in your path called "fitch", "kitch" and "neighbor" which call "phylip fitch", "phylip kitsch" and "phylip neighbor" respectively.
 
+## Contact: ##
+Email questions, feature requests and bug reports to Roland Schwarz, rfs32 at cam.ac.uk
+
 ## Please cite: ##
 
 PLoS Comput Biol. 2014 Apr 17;10(4):e1003535. doi: 10.1371/journal.pcbi.1003535.  
