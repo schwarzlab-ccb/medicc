@@ -57,10 +57,10 @@ ALLELE_A_FASTA_FILENAME = "alleleA.fasta"
 ALLELE_B_FASTA_FILENAME = "alleleB.fasta"
 PHASED_ALLELES_DESCRIPTION_FILENAME = "phased_desc.txt"
 
-SYMM_EDIT_DIST_FST = os.path.abspath(FST_DIR + "/ed_symm_nls.bin")
+SYMM_EDIT_DIST_FST = os.path.abspath(FST_DIR + "/ed_symm_nls_xt.bin")
 SYMM_EDIT_DIST_FST_XT = os.path.abspath(FST_DIR + "/ed_symm_nls_xt.bin")
 ASYMM_EDIT_DIST_FST_LS = os.path.abspath(FST_DIR + "/ed_asymm_ls.bin")
-ASYMM_EDIT_DIST_FST_NLS = os.path.abspath(FST_DIR + "/ed_asymm_nls.bin")
+ASYMM_EDIT_DIST_FST_NLS = os.path.abspath(FST_DIR + "/ed_asymm_nls_xt.bin")
 DUAL_SYMM_EDIT_DIST_FST = os.path.abspath(FST_DIR + "/ed_symm_dual.bin")
 DUAL_ASYMM_EDIT_DIST_FST = os.path.abspath(FST_DIR + "/ed_asymm_dual.bin")
 DUAL_CODEX = os.path.abspath(FST_DIR + "/codex")
