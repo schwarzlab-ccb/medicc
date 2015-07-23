@@ -13,6 +13,7 @@ import collections
 from cnvphylo import *
 from abc import *
 import logging
+import os.path
 
 
 
@@ -483,6 +484,55 @@ class BAFPhasingPlot(object):
     def __draw_segment_boundaries(self, bounds, ax):
         for b in bounds:
             ax.axvline(b, ymin=0, ymax=1, color = self.col_line)
+
+
+class BAFPhasingWriter(object):
+    def __init__(self, data, results, maxcn=10):
+        self.data = data
+        self.results = results
+        self.maxcn = maxcn
+
+    def write_segments_FASTA(self, outdir, basename, add_diploid=True):
+        """writes the joint segments for use with MEDICC.
+        Creates FASTA files as well as the descriptor file."""
+        
+        with open(os.path.join(outdir, basename + "_desc.txt"), "w") as fd:
+            for chr in self.data.chrs:
+                fn_allele_A = basename + "_chr" + str(chr) + "_A.fasta"
+                fn_allele_B = basename + "_chr" + str(chr) + "_B.fasta"
+                segidx = np.flatnonzero((self.results.joint_segments["chr"]==chr).values)
+                self.__write_segments(os.path.join(outdir, fn_allele_A), self.results.joint_major[segidx,:], add_diploid)
+                self.__write_segments(os.path.join(outdir, fn_allele_B), self.results.joint_minor[segidx,:], add_diploid)
+                fd.write(" ".join(["chr_" + str(chr), fn_allele_A, fn_allele_B]))
+                fd.write("\n")
+                    
+        
+
+    def __write_segments(self, fn, data, add_diploid):
+        with open(fn, "w") as fd:
+            nsegments, nsamples = data.shape
+            if add_diploid:
+                fd.write("diploid\n")
+                fd.write("1" * nsegments + "\n")
+
+            for samp in range(nsamples):
+                cns = np.fmin(self.maxcn, data[:, samp])
+                textcns = "".join(cns.astype(str))
+                fd.write("sample_" + str(samp+1) + "\n")
+                fd.write(textcns + "\n")
+
+
+    def write_segments_csv(self, outdir, filename, delim=","):
+        S = self.results.joint_segments
+        _, nsegments = self.results.joint_major.shape
+        colnames_A = ["sample_%d_A" % s for s in (np.arange(nsegments) + 1)]
+        colnames_B = ["sample_%d_B" % s for s in (np.arange(nsegments) + 1)]
+        A = pd.DataFrame(self.results.joint_major, columns=colnames_A, index=S.index)
+        B = pd.DataFrame(self.results.joint_minor, columns=colnames_B, index=S.index)
+        final = pd.concat((S,A,B), axis=1)
+        final.to_csv(os.path.join(outdir, filename), sep=delim, index=False)
+
+
 
 class PhasingError(CnvPhyloError):
     def __init__(self, message):
