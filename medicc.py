@@ -81,6 +81,7 @@ def main():
     app = MEDICCApp(cnvdata, output_dir, options)
     app.run()
 
+    grummel
 
 
 if __name__ == '__main__':

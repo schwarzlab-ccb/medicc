@@ -7,7 +7,7 @@ def to_phylip_format(distances, labels, sort=False):
     """ converts a given numpy array (distance matrix) with a given list of strings (row labels)
     into a list of strings (one per line) that is a textual representation of the
     distance matrix. If given a list of distance matrices it also expects a list of list of strings
-   for the taxon names (one list of taxon names for each matrix). """    
+    for the taxon names (one list of taxon names for each matrix)."""    
     lines=list()
     if isinstance(distances, numpy.ndarray):
         lines=_to_phylip_format(distances, labels, sort)

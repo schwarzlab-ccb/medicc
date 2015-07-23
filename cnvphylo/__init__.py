@@ -32,4 +32,5 @@ class CnvPhyloError(Exception):
         super(CnvPhyloError, self).__init__(message)
 
 
-        
+from phasing import *   
+     
