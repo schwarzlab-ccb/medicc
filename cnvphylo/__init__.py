@@ -1,4 +1,4 @@
-""" init module """
+﻿""" init module """
 
 import csv
 import sys
@@ -32,5 +32,4 @@ class CnvPhyloError(Exception):
         super(CnvPhyloError, self).__init__(message)
 
 
-from phasing import *   
-     
+from . import *

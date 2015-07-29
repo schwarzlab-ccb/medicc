@@ -20,16 +20,16 @@ import os.path
 
 NUMERICS = ['int16', 'int32', 'int64', 'float16', 'float32', 'float64']
 
-BAFPhasingData = collections.namedtuple("BAFPhasingData", ["logR", "BAF", "segments",  "probe_loc", "chrs", "nprobes"])
+SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments",  "probe_loc", "chrs"])
 BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals"])
 
-class BAFPhasingReader(object):
+class SNPDataReader(object):
     """Reads the data for the BAF Phasing algorithm"""
-    def __init__(self, baf_file, segment_file, delimiter=","):
+    def __init__(self, baf_file, segment_file = None, delimiter=","):
         if not os.path.exists(baf_file):
             raise PhasingError("BAF file does not exist!")
 
-        if not os.path.exists(segment_file):
+        if segment_file is not None and not os.path.exists(segment_file):
             raise PhasingError("Segment file does not exist!")
 
         self.baf_file = baf_file
@@ -71,45 +71,50 @@ class BAFPhasingReader(object):
         logR_data = data.iloc[:, logridx].values
         BAF_data = data.iloc[:, bafidx].values
 
-        ## determine number of probes per chromosome
-        nprobes = np.zeros(nchr, dtype=int)
-        for i,chr in enumerate(chrs):
-            nprobes[i] = len(probe_locations["position"][probe_locations["chr"]==chr])
+        ## annotate CN probes
+        cnprobes = (BAF_data[:,0] > 1) | (np.isnan(BAF_data[:,0])) ## cnprobes have BAF 
+        probe_locations["cnprobe"] = cnprobes
+        if cnprobes.sum() == 0:
+            raise PhasingError("No copy-number probes found!")
+        elif cnprobes.sum()==len(cnprobes):
+            raise PhasingError("No SNP probes found!")
 
         ## read segments
-        segments = pd.read_csv(self.segment_file, delimiter=self.delimiter)
-        segments.index = [str(i) for i in segments.index]
-        segments.columns = ["sample", "chr", "startpos", "endpos", "nmajor", "nminor"] ## rename just in case
+        segments = None
+        if not self.segment_file is None:
+            segments = pd.read_csv(self.segment_file, delimiter=self.delimiter)
+            segments.index = [str(i) for i in segments.index]
+            segments.columns = ["sample", "chr", "startpos", "endpos", "nmajor", "nminor"] ## rename just in case
         
-        ## make sure major is really major and minor is minor
-        maj = np.maximum(segments["nmajor"], segments["nminor"])
-        min = np.minimum(segments["nmajor"], segments["nminor"])
-        segments["nmajor"] = maj
-        segments["nminor"] = min
+            ## make sure major is really major and minor is minor
+            maj = np.maximum(segments["nmajor"], segments["nminor"])
+            min = np.minimum(segments["nmajor"], segments["nminor"])
+            segments["nmajor"] = maj
+            segments["nminor"] = min
 
-        sample_ids = np.unique(segments["sample"])
-        if not len(sample_ids) == nsamples:
-            raise PhasingError("Different number of samples in BAF and segment files!")
+            sample_ids = np.unique(segments["sample"])
+            if not len(sample_ids) == nsamples:
+                raise PhasingError("Different number of samples in BAF and segment files!")
 
-        sample_dict = dict(zip(sample_ids, range(len(sample_ids))))
-        segments["sample"] = segments["sample"].map(sample_dict) ## remove sample name and replace with id
+            sample_dict = dict(zip(sample_ids, range(len(sample_ids))))
+            segments["sample"] = segments["sample"].map(sample_dict) ## remove sample name and replace with id
 
-        ## check for number of chromosomes in segments file
-        seg_chrs = segments["chr"].unique()
-        common_chrs = np.intersect1d(seg_chrs, chrs)
-        if not all(np.in1d(chrs, common_chrs)):
-            logging.warn("Chromosomes not the same in segment file and data file, using common chromosomes only!")
-            chrs = common_chrs
-            nchr = len(common_chrs)
+            ## check for number of chromosomes in segments file
+            seg_chrs = segments["chr"].unique()
+            common_chrs = np.intersect1d(seg_chrs, chrs)
+            if not all(np.in1d(chrs, common_chrs)):
+                logging.warn("Chromosomes not the same in segment file and data file, using common chromosomes only!")
+                chrs = common_chrs
+                nchr = len(common_chrs)
 
-        return BAFPhasingData(logR_data, BAF_data, segments, probe_locations, chrs, nprobes)
+        return SNPData(logR_data, BAF_data, segments, probe_locations, chrs)
 
 
 class BAFPhasing(object):
     """Phases CNs and creates FASTA file"""
     def __init__(self, data):
-        #if not isinstance(data, BAFPhasingData):
-        #    raise PhasingError("data must be of type BAFPhasingData, is of type:" + str(type(data)))
+        #if not isinstance(data, SNPData):
+        #    raise PhasingError("data must be of type SNPData, is of type:" + str(type(data)))
 
         self.data = data
 
@@ -198,15 +203,8 @@ class BAFPhasing(object):
 
         joint_total = joint_minor + joint_major
 
-        ## annotate CN probes
-        cnprobes = (self.data.BAF[:,0] > 1) | (np.isnan(self.data.BAF[:,0])) ## cnprobes have BAF 
-        probe_loc["cnprobe"] = cnprobes
-        if cnprobes.sum() == 0:
-            raise PhasingError("No copy-number probes found!")
-        elif cnprobes.sum()==len(cnprobes):
-            raise PhasingError("No SNP probes found!")
-
-        snpindices = np.flatnonzero(~cnprobes)
+        cnprobes = probe_loc["cnprobe"].values
+        snpindices = np.flatnonzero(~probe_loc["cnprobe"].values)
 
         ## public probe x sample annotations (one per probe and sample):
         bafmax = np.ones((nprobes, nsamples), dtype=int) * -1 ## ml state of the baf, defaults to -1
