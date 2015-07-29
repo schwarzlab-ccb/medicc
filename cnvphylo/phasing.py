@@ -15,6 +15,8 @@ from abc import *
 import logging
 import os.path
 
+from . import CnvPhyloError
+
 
 
 
