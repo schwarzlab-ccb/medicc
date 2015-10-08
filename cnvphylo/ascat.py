@@ -6,12 +6,35 @@
 
 from . import CnvPhyloError
 import numpy as np
+import pandas as pd
 
 class ASCAT(object):
-    def __init__(self, data):
+    def __init__(self, data, platform="AffySNP6"):
         self.data = data
+        self.platform = platform
 
-    def predict_germline_genotypes(self, platform = "AffySNP6"):
+    def __split_genome(self):
+        nprobes, _ = self.data.probe_loc.shape
+        # look for gaps of more than 5Mb (arbitrary treshold to account for big centremeres or other gaps) and chromosome borders
+        bigHoles = np.flatnonzero(self.data.probe_loc["position"].diff()[1:] >= 5000000) + 1
+        chrBorders = np.flatnonzero(self.data.probe_loc["chr"].diff()[1:]) + 1
+
+        holes = np.unique(np.hstack((bigHoles, chrBorders)))
+        startseg = np.hstack((1,holes))
+        endseg = np.hstack((holes-1, nprobes))
+
+        self.chunks = np.array([startseg,endseg]).T
+
+
+    def segment(self):
+        """ main segmentation function """
+        homozygous = self.predict_germline_genotypes()
+
+
+
+    def predict_germline_genotypes(self):
+        platform = self.platform
+
         if platform=="Custom10k":
             maxHomozygous = 0.05
             proportionHetero = 0.59
@@ -118,40 +141,36 @@ class ASCAT(object):
 
         failedarrays = []
 
-        nprobes, nsamples = self.data.logR.shape
-        Homozygous = np.zeros((nprobes, nsamples), dtype="float")
+        nprobes, nsamples = self.data.BAF.shape
+        cnindices = self.data.probe_loc.ix[self.data.probe_loc["cnprobe"], "idx"]
+        snpindices = self.data.probe_loc.ix[~self.data.probe_loc["cnprobe"], "idx"]
+        nsnpprobes = len(snpindices)
+        ncnprobes = len(cnindices)
+        nhetero = proportionHetero * nsnpprobes
+        nhomo = proportionHomo * nsnpprobes
 
-
-        for i in range(nsamples):
-            is_snpprobe = ~self.data.probe_loc["cnprobe"].values
-            Tumor_BAF_noNA = self.data.BAF[is_snpprobe, i]
-            Tumor_LogR_noNA = self.data.logR[is_snpprobe, i]
-            snpidx = np.flatnonzero(is_snpprobe)
-
-            tbsam = Tumor_BAF_noNA
-
-            # sample, mirrored
-            bsm = tbsam
-            bsm[bsm>=0.5] = 1-tbsam[bsm>=0.5]
-
-            homoLimit = np.max(np.sort(bsm)[np.round(len(bsm)*proportionHomo)], maxHomozygous)
-
-            if homoLimit>0.25:
-                failedarrays = failedarrays.append(i)
+        baf = self.data.BAF.mean(1) ## average over samples
+        baf[baf>=0.5] = 1-baf[baf>=0.5]
         
+        homo_limit = np.maximum(np.sort(baf[snpindices])[nhomo-1], maxHomozygous)
+        homo_idx = np.flatnonzero(baf < homo_limit)
 
-            Hom = bsm<homoLimit
-            Undec = np.zeros(len(Hom), dtype="bool")
-            Undec[bsm>=homoLimit] = True
-  
-            Hetero = np.sum(~Hom)
-            Homo = np.sum(Hom)
-            Undecided = np.sum(Undec)
+        diff = np.zeros(nprobes, dtype="float")
+        diff[cnindices] = np.NaN
 
-            extraHetero = np.round(np.min(proportionHetero * len(Tumor_BAF_noNA) - Hetero, Undecided - proportionOpen * len(Tumor_BAF_noNA)))
+        for chr in self.data.chrs:
+            idx = self.data.probe_loc.ix[(self.data.probe_loc["chr"]==chr) & (~self.data.probe_loc["cnprobe"]), "idx"]
+            window_median = pd.rolling_median(baf[idx], segmentLength, center=True, min_periods=0)
+            diff[idx] = np.abs(baf[idx] - window_median)
 
-            if extraHetero>0:
-                pass
+        diff_sorted = np.sort(diff[np.setdiff1d(snpindices, homo_idx)])
+        if len(diff_sorted) <= nhetero:
+            raise ASCATError("Not enough heterozygous probe candidates")
+
+        het_limit = diff_sorted[nhetero-1]
+        homozygous = diff < het_limit
+
+        return(homozygous)
 
 
 
