@@ -1,4 +1,4 @@
-﻿from __future__ import division
+from __future__ import division
 import numpy as np
 import scipy as sp
 import scipy.stats
@@ -14,6 +14,9 @@ from cnvphylo import *
 from abc import *
 import logging
 import os.path
+#### Additions TBKW:
+import pylab as plt
+import scipy.stats as stats
 
 from . import CnvPhyloError
 
@@ -21,13 +24,96 @@ from . import CnvPhyloError
 
 
 NUMERICS = ['int16', 'int32', 'int64', 'float16', 'float32', 'float64']
+#These RMS are to be used in the generation of the distributions to which SNPs are assigned based on their respective read depths
+#These are calculated  by taking all the SNPs which are heterozygous in 2 to 40 patients from a TRACERx SNP panel based off 79 patients
+DEFAULT_DEPTHS = [50,
+100,
+150,
+200,
+250,
+300,
+350,
+400,
+450,
+500,
+550,
+600,
+650,
+700,
+750,
+800,
+850,
+900,
+950,
+1000,
+1050,
+1100,
+1150,
+1200,
+1250,
+1300,
+1350,
+1400,
+1450,
+1500,
+1550,
+1600,
+1650,
+1700,
+1750,
+1800,
+1850,
+1900,
+1950,
+2000]
+DEFAULT_DEPTH_SIGMAS = [0.0692472965000474,
+0.0597738062530356,
+0.0520129884192388,
+0.0472016548731422,
+0.0438992902577849,
+0.0416808286230801,
+0.0403424630169808,
+0.0399560024410664,
+0.0392822792202073,
+0.0391832264257827,
+0.0397008435055547,
+0.0402867446087299,
+0.0412013800994799,
+0.042820390118457,
+0.043937715402525,
+0.0465482672316807,
+0.0454240129863245,
+0.0502546179200728,
+0.0508808278381895,
+0.0558064999764193,
+0.0573417646866814,
+0.0586675363717767,
+0.0635651426155275,
+0.0669413891895826,
+0.0669656395598051,
+0.068748160317994,
+0.0728460587609138,
+0.0781361584575692,
+0.082883314581793,
+0.0779380710814381,
+0.0804521788377306,
+0.0896100787820618,
+0.10318564244315,
+0.0993508499438181,
+0.103084154413614,
+0.101171875315503,
+0.104780470148059,
+0.110269009215835,
+0.106378226457342,
+0.109449816203836]
 
-SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments",  "probe_loc", "chrs"])
-BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals"])
 
+SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments",  "probe_loc", "chrs", "detrimental_gl_snps"])
+SeqSNPData = collections.namedtuple("SeqSNPData", ["logR","tot", "var", "BAF", "segments",  "probe_loc", "chrs", "depth_sigmas", "detrimental_gl_snps"])
+BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals", "ubiq_loh_detrimental_snps"])
 class SNPDataReader(object):
     """Reads the data for the BAF Phasing algorithm"""
-    def __init__(self, baf_file, segment_file = None, delimiter=","):
+    def __init__(self, baf_file, segment_file = None, delimiter=",", usingSequencingData = False,  depth_sigmas_file = None, germline_deleterious = False):
         if not os.path.exists(baf_file):
             raise PhasingError("BAF file does not exist!")
 
@@ -37,7 +123,19 @@ class SNPDataReader(object):
         self.baf_file = baf_file
         self.segment_file = segment_file
         self.delimiter = delimiter
+        self.usingSequencingData = usingSequencingData
+        self.depth_sigmas_file = depth_sigmas_file
+        self.germline_deleterious = germline_deleterious
 
+        if(self.usingSequencingData):
+            if depth_sigmas_file is None:
+                logging.info("Using default depth sigmas for read depths")
+            elif depth_sigmas_file is not None and not os.path.exists(depth_sigmas_file):
+                raise PhasingError("Depth sigmas file does not exist!")
+ 
+
+
+    #Pass the information of whether sequencing data
     def read(self):
         """Reads the data"""
         ## read BAF data
@@ -59,19 +157,57 @@ class SNPDataReader(object):
         chrs = probe_locations["chr"].unique()
         nchr = len(chrs)
         
-        ## determine nsamples
-        nsamples = data.shape[1] / 2
-        if not nsamples % 1 == 0:
-            raise PhasingError("Wrong number of columns in BAF file")
+        if self.germline_deleterious:     
+            detrimental_gl_snps = data[["Scaled_CADD_score"]]
+            detrimental_gl_snps.is_copy = False
         else:
-            nsamples = int(nsamples)
-        
-        ## separate BAF and logR data
-        logridx = np.arange(0, 2*nsamples, 2, dtype=int)
-        bafidx = np.arange(1, 2*nsamples, 2, dtype=int)
+            detrimental_gl_snps = None
+        #Drop the germline snps column regardless of whether the germline deleterious snp flag was passed    
+        data.drop(["Scaled_CADD_score"], axis=1, inplace = True)
 
-        logR_data = data.iloc[:, logridx].values
-        BAF_data = data.iloc[:, bafidx].values
+        if self.usingSequencingData:
+
+            nsamples = data.shape[1] / 4
+            if not nsamples % 1 == 0:
+                raise PhasingError("Wrong number of columns in BAF file")
+            else:
+                nsamples = int(nsamples)
+
+            logridx = np.arange(0, 4*nsamples, 4, dtype=int)
+            totidx =  np.arange(1, 4*nsamples, 4, dtype=int)
+            varidx = np.arange(2, 4*nsamples, 4, dtype=int)
+            bafidx = np.arange(3, 4*nsamples, 4, dtype=int)
+
+            logR_data = data.iloc[:, logridx].values
+            tot_data = data.iloc[:, totidx].values
+            var_data =  data.iloc[:, varidx].values
+            BAF_data = data.iloc[:, bafidx].values
+
+            if self.depth_sigmas_file is not None:
+                depth_sigmas_data = pd.read_csv(self.depth_sigmas_file, delimiter=self.delimiter, index_col=False)
+                depth_sigmas = zip(depth_sigmas_data[["upper_limit"]].values.flatten(), depth_sigmas_data[["sigma"]].values.flatten())
+            else:
+                depth_sigmas = zip(DEFAULT_DEPTHS, DEFAULT_DEPTH_SIGMAS)
+            ###Now add final tuple to list of tuples which has inf as upper limit to cover all cases.
+            last_tuple = depth_sigmas.pop((len(depth_sigmas) - 1))
+            last_last_tuple = (float("inf"), last_tuple[1])
+            depth_sigmas.append(last_tuple)
+            depth_sigmas.append(last_last_tuple)
+
+        else:
+            ## determine nsamples
+            nsamples = data.shape[1] / 2
+            if not nsamples % 1 == 0:
+                raise PhasingError("Wrong number of columns in BAF file")
+            else:
+                nsamples = int(nsamples)
+            
+            ## separate BAF and logR data
+            logridx = np.arange(0, 2*nsamples, 2, dtype=int)
+            bafidx = np.arange(1, 2*nsamples, 2, dtype=int)
+
+            logR_data = data.iloc[:, logridx].values
+            BAF_data = data.iloc[:, bafidx].values
 
         ## annotate CN probes
         cnprobes = (BAF_data[:,0] > 1) | (np.isnan(BAF_data[:,0])) ## cnprobes have BAF 
@@ -80,7 +216,7 @@ class SNPDataReader(object):
             raise PhasingError("No copy-number probes found!")
         elif cnprobes.sum()==len(cnprobes):
             raise PhasingError("No SNP probes found!")
-
+        
         ## read segments
         segments = None
         if not self.segment_file is None:
@@ -108,17 +244,21 @@ class SNPDataReader(object):
                 logging.warn("Chromosomes not the same in segment file and data file, using common chromosomes only!")
                 chrs = common_chrs
                 nchr = len(common_chrs)
-
-        return SNPData(logR_data, BAF_data, segments, probe_locations, chrs)
+        if self.usingSequencingData:
+            return SeqSNPData(logR_data, tot_data, var_data, BAF_data, segments, probe_locations, chrs, depth_sigmas, detrimental_gl_snps)
+        else:     
+            return SNPData(logR_data, BAF_data, segments, probe_locations, chrs)
 
 
 class BAFPhasing(object):
     """Phases CNs and creates FASTA file"""
-    def __init__(self, data):
+    def __init__(self, data, usingSequencingData=False, germline_deleterious = False):
         #if not isinstance(data, SNPData):
         #    raise PhasingError("data must be of type SNPData, is of type:" + str(type(data)))
 
         self.data = data
+        self.usingSequencingData = usingSequencingData
+        self.germline_deleterious = germline_deleterious
 
     def phase(self):
         """public phasing method"""
@@ -195,18 +335,21 @@ class BAFPhasing(object):
 
         return (joint_segments, joint_major, joint_minor)
 
-    def __phase(self, joint_segments, joint_major, joint_minor):
+
+    def __phase(self, joint_segments, joint_major, joint_minor,):
         """annotates the data with theoretical BAF frequencies and likelihoods"""
         nprobes, nsamples = self.data.BAF.shape
         probe_loc = self.data.probe_loc
         segments = joint_segments
         nsegments = segments.shape[0]
-        seglen = segments["endidx"] - segments["startidx"] + 1            
+        seglen = segments["endidx"] - segments["startidx"] + 1
 
         joint_total = joint_minor + joint_major
-
         cnprobes = probe_loc["cnprobe"].values
         snpindices = np.flatnonzero(~probe_loc["cnprobe"].values)
+
+        if self.usingSequencingData:
+            depth_sigmas = self.data.depth_sigmas
 
         ## public probe x sample annotations (one per probe and sample):
         bafmax = np.ones((nprobes, nsamples), dtype=int) * -1 ## ml state of the baf, defaults to -1
@@ -219,7 +362,17 @@ class BAFPhasing(object):
 
         ## public segment annotations (one per segment):
         reference = np.ones(nsegments, dtype=int) * -1 ## sample idx acting as reference
-        
+
+        #Should never fail as the last tuple limit is inf...
+        #Required to accept second argument of axis but this isn't used by the function
+        def read_depth_to_sigma(depth, axis):
+            """Takes depth and tuple list of depths and sigmas and returns appropriate sigma"""
+            for depth_tuple in depth_sigmas:
+                if depth < depth_tuple[0]:
+                    return depth_tuple[1]
+        vecfunc_read_depth_to_sigma = np.vectorize(read_depth_to_sigma)
+
+
         for samp in range(nsamples):
             ## internal segment annotations (one per segment):
             loh = (joint_minor[:,samp]==0) ## LOH
@@ -233,6 +386,11 @@ class BAFPhasing(object):
                 seg_start = segments.ix[seg,"startidx"]
                 seg_end = segments.ix[seg, "endidx"]
                 baf = self.data.BAF[seg_start:(seg_end+1), samp]
+                if self.usingSequencingData:
+                    tot = self.data.tot[seg_start:(seg_end+1), samp]
+                    tot = tot.reshape(-1,1).repeat(5, axis=1)
+                    sigmas = np.apply_over_axes(vecfunc_read_depth_to_sigma, tot, [0])
+
                 baf = baf.reshape(-1,1).repeat(5, axis=1)
                 mu = np.zeros((seglen[seg], 5))
                 mu[:,0] = 0.0
@@ -240,7 +398,13 @@ class BAFPhasing(object):
                 mu[:,2] = 0.5 if balanced[seg] else np.NaN
                 mu[:,3] = baftheo[seg] if ~balanced[seg] else np.NaN ## theoretical BAF
                 mu[:,4] = 1.0
-                bafll = self.__truncnormlogpdf(baf, mu, s=np.sqrt(0.0053), a=0, b=1)
+
+                if self.usingSequencingData:
+                    #using different depths and different sigmas
+                    bafll = self.__truncnormlogpdf(baf, mu, s=sigmas, a=0, b=1)
+                else:
+                    #using same sigma for all snps
+                    bafll = self.__truncnormlogpdf(baf, mu, s=np.sqrt(0.0053), a=0, b=1)
 
                 cnmask = cnprobes[seg_start:(seg_end+1)]
 
@@ -253,8 +417,15 @@ class BAFPhasing(object):
                 bafmax[seg_start:(seg_end+1), samp] = maxstates
 
                 ## if possible use as reference
+                ## TBKW change which samples are reference based on the separation of their BAF bands, e.g. rough measure such as their variance...
                 if ~balanced[seg] & (reference[seg]==-1):
-                    reference[seg] = samp
+                    seg_oqrs = []
+                    for sample in range(nsamples):
+                        baf = self.data.BAF[seg_start:(seg_end+1), sample]
+                        q85, q15 = np.percentile(baf,[85 ,15])
+                        outer_quartile_range = q85 - q15
+                        seg_oqrs.append(outer_quartile_range)
+                    reference[seg] = np.argmax(seg_oqrs)
             pass
         pass
 
@@ -262,7 +433,8 @@ class BAFPhasing(object):
         bafposll[cnprobes,:] = np.NaN
         bafnegll[cnprobes,:] = np.NaN
         reference[reference==-1] = 0 ## default reference
-        
+
+
         ## now phase
         for samp in range(nsamples):
             for seg in range(nsegments):
@@ -286,7 +458,6 @@ class BAFPhasing(object):
                     else:
                         p = 1-p
                     pass
-
                     if p<0.05:
                         tmp = joint_major[seg, samp]
                         joint_major[seg, samp] = joint_minor[seg, samp]
@@ -297,7 +468,52 @@ class BAFPhasing(object):
             pass # end for
         pass # end for
 
-        return BAFPhasingResult(bafmax, llratio, joint_segments, joint_major, joint_minor, reference, pvals)
+
+        #Detrimental SNP Phasing:
+        if self.germline_deleterious:
+            #We want to know which ones are preserved in regions of LOH
+            #TODO add in the option to determine whether this is performed
+            #Create logical array of whether samples have loh
+            loh_logical = (joint_minor[:,range(nsamples)]== 0)
+            #Do all the segments demonstrate LOH
+            ubiq_loh_results = np.all(loh_logical, axis=1, keepdims=True)
+            #Get indices of segments which demonstrate ubiquitous loh
+            ubiq_log_seg_ix = np.where(ubiq_loh_results.flatten())[0]
+            #Select only these segments
+            ubiq_loh_segs = segments.ix[ubiq_loh_results.flatten(),:]
+            #Which SNPs are present in these segments, get their indices
+            ubiq_loh_snp_indices = []
+            #Which segment does each SNP correspond to?
+            orig_seg_idx = []
+            for x in range(len(ubiq_loh_segs.startidx.values)):
+                ubiq_loh_snp_indices = ubiq_loh_snp_indices + range(ubiq_loh_segs.startidx.values[x], ubiq_loh_segs.endidx.values[x] + 1)
+                num_snps_in_seg = len(range(ubiq_loh_segs.startidx.values[x], ubiq_loh_segs.endidx.values[x] + 1))
+                orig_seg_references = [ubiq_log_seg_ix] * num_snps_in_seg
+                orig_seg_idx = orig_seg_idx + orig_seg_references
+
+            #Detrimental SNPs:
+            detrimental_snp_idx = np.where(self.data.detrimental_gl_snps > 0)[0]
+            #Need to determine snps which are in top band vs bottom band... ie which are preserved witth
+            #Logical array indicating whether snps were more likely to belong one distribution or another
+            snp_band_likelihood = bafposll > bafnegll
+            snps_always_positive_bands = np.all(snp_band_likelihood, axis=1, keepdims=True)
+            snps_always_positive_bands_idx = np.where(snps_always_positive_bands)[0]
+            #####So now we need to combine these pieces of info:
+            #SNPs which are in regions of ubiquitous LOH
+            #Detrimental SNPS
+            #SNPs which are always in the top band
+            #SNPs in regions of ubiquitous LOH + detrimental
+            det_loh_snps_idxs = list(set(detrimental_snp_idx).intersection(ubiq_loh_snp_indices))
+            #LOH + detrimentalSNPs which are always in the top band
+            det_loh_preserved_snps_idxs = list(set(det_loh_snps_idxs).intersection(snps_always_positive_bands_idx))
+            ubiq_loh_detrimental_snps = self.data.detrimental_gl_snps.ix[det_loh_preserved_snps_idxs]
+        else:
+            ubiq_loh_detrimental_snps = None
+        
+        #glSNPBAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals", "ubiq_loh_preserved_det_snps"])
+
+        return BAFPhasingResult(bafmax, llratio, joint_segments, joint_major, joint_minor, reference, pvals, ubiq_loh_detrimental_snps)
+
         
     def __truncnormlogpdf(self, x, mu, s, a, b):
         """truncated normal log pdf"""
@@ -351,9 +567,11 @@ class BAFPhasingPlot(object):
     font_size = 14
     font_weight = 'normal'
 
-    def __init__(self, data, results):
+    def __init__(self, data, results, usingSequencingData = False, germline_deleterious = False):
         self.data = data
         self.results = results
+        self.usingSequencingData = usingSequencingData
+        self.germline_deleterious = germline_deleterious
 
     def plot(self, chr, filename, **kwargs):
         """takes phasing results and plots them for the given chromosome(s)"""
@@ -376,6 +594,7 @@ class BAFPhasingPlot(object):
         height = (1.0 - (nsamples+1)*margin) / nsamples
         gs = [None] * nsamples
         top=1.0
+        detrimental_positive_snp_idxs = []
         for samp in range(nsamples):
             gs[samp] = gridspec.GridSpec(3, 1)
             gs[samp].update(left=.1, right=.99, top=top, bottom=top-height, wspace=0, hspace=0.05)
@@ -414,18 +633,30 @@ class BAFPhasingPlot(object):
                 seg_from = self.results.joint_segments.ix[segidx[seg], "startidx"]
                 seg_to = self.results.joint_segments.ix[segidx[seg], "endidx"]
                 bafdat = self.data.BAF[seg_from:(seg_to+1),samp]
+
+                if self.germline_deleterious:
+                    detrimental_dat = self.data.detrimental_gl_snps[seg_from:(seg_to+1)]
             
                 ref = self.results.reference[segidx[seg]]
                 loh = (self.results.joint_minor[segidx[seg], ref] == 0).repeat(seglen[seg])
                 positive = (self.results.bafstate[seg_from:(seg_to+1), ref] == 3) | ((self.results.bafstate[seg_from:(seg_to+1), ref]==4) & loh)
                 negative = (self.results.bafstate[seg_from:(seg_to+1), ref] == 1) | ((self.results.bafstate[seg_from:(seg_to+1), ref]==0) & loh)
+                if self.germline_deleterious:
+                    #Here determine if any of the snps in the segment are thought to be detrimental
+                    detrimental = (detrimental_dat > 0)
+                    detrimental = detrimental.values.flatten()
                 segpos = pos[(idx>=seg_from) &  (idx<=seg_to)]
+
                 P.plot(segpos[positive], bafdat[positive], self.marker_char, markersize=self.marker_size, 
                        markerfacecolor=self.col_pos, markeredgecolor=self.col_pos)
                 P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=self.marker_size, 
                        markerfacecolor=self.col_neg, markeredgecolor=self.col_neg)
                 P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=self.marker_size, 
                        markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
+                if self.germline_deleterious:
+                    #Plot the potentially deleterious SNPs
+                    P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5, 
+                        markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)
 
                 ## mark the reference
                 if samp == ref:
@@ -436,7 +667,6 @@ class BAFPhasingPlot(object):
                 P.text(segcenter[seg], .70, str(self.results.joint_major[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
                 P.text(segcenter[seg], .30, str(self.results.joint_minor[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
                 
-
             P.ylabel("BAF")
             P.ylim([0,1])
             self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax2)
@@ -487,10 +717,22 @@ class BAFPhasingPlot(object):
 
 
 class BAFPhasingWriter(object):
-    def __init__(self, data, results, maxcn=10):
+    def __init__(self, data, results, maxcn=10, germline_deleterious = False):
         self.data = data
         self.results = results
         self.maxcn = maxcn
+        self.germline_deleterious = False
+
+
+    def write_ubiq_loh_presevered_del_snps(self, outdir, basename, results, delim="\t"):
+        """Writes out deleterious SNPS which have been shown to be preserved (in the upper bands) of regions with ubiquitous LOH"""
+        #with open(os.path.join(outdir, basename + "_ubiq_LOH_preserved_del_SNPs.txt"), "w") as fd:
+        filename=basename + "_ubiq_LOH_preserved_del_SNPs.txt"
+        self.results.ubiq_loh_detrimental_snps.to_csv(os.path.join(outdir, filename), sep=delim, index=True)
+
+
+
+    
 
     def write_segments_FASTA(self, outdir, basename, add_diploid=True):
         """writes the joint segments for use with MEDICC.
@@ -530,6 +772,8 @@ class BAFPhasingWriter(object):
         A = pd.DataFrame(self.results.joint_major, columns=colnames_A, index=S.index)
         B = pd.DataFrame(self.results.joint_minor, columns=colnames_B, index=S.index)
         final = pd.concat((S,A,B), axis=1)
+
+
         final.to_csv(os.path.join(outdir, filename), sep=delim, index=False)
 
 

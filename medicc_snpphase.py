@@ -47,8 +47,13 @@ def main():
                         help="don't add virtual diploid")
     parser.add_option("-b", "--basename", action = "store", dest = "basename", type="str",
                         default = None, help = "Basename for the segment files, defaults to the name of the output dir")
+    parser.add_option("-q", "--sequencing", dest="sequencing", action = "store_true", default=False, 
+                          help="Will change the way SNPs are assigned to distributions by using their read depths.")
+    parser.add_option("-s", "--sigma-file", dest="sigmafile", type = "str", action = "store", default=None, 
+                          help="Will change the way SNPs are assigned to distributions by using their read depths.")
+    parser.add_option("-g", "--germline-snps", dest="germline_snps", action = "store_true", default=False, 
+                          help="Whether to use column indicating potentially deleterious snps in logr_baf_file")
 
-        
 
     (options, args) = parser.parse_args()
 
@@ -71,27 +76,36 @@ def main():
         options.basename = os.path.basename(os.path.normpath(output_dir))
     try:    
         logging.info("Reading data...")
-        reader = cnvphylo.phasing.SNPDataReader(logr_file, segment_file, delimiter=options.delim)
+
+
+
+
+        reader = cnvphylo.phasing.SNPDataReader(logr_file, segment_file,delimiter=options.delim, 
+                                                                        usingSequencingData=options.sequencing,
+                                                                        depth_sigmas_file=options.sigmafile,
+                                                                        germline_deleterious=options.germline_snps)
         baf_data = reader.read()
     except PhasingError as ex:
         LOG.writeln(ex)
         return(1)
 
     logging.info("Phasing data...")
-    phaser = cnvphylo.phasing.BAFPhasing(baf_data)
+    phaser = cnvphylo.phasing.BAFPhasing(baf_data, usingSequencingData=options.sequencing, germline_deleterious=options.germline_snps)
     phasing_results = phaser.phase()
 
     logging.info("Plotting results...")
     if not options.no_plot:
-        plotter = cnvphylo.phasing.BAFPhasingPlot(baf_data, phasing_results)
+        plotter = cnvphylo.phasing.BAFPhasingPlot(baf_data, phasing_results, usingSequencingData=options.sequencing, germline_deleterious=options.germline_snps)
         for chr in baf_data.chrs:
             logging.info("Chromosome " + str(chr))
             plotter.plot(chr, os.path.join(output_dir, "phasing_chr" + str(chr) + ".png"), dpi=options.dpi)
 
     logging.info("Writing results...")   
-    writer = cnvphylo.phasing.BAFPhasingWriter(baf_data, phasing_results)
+    writer = cnvphylo.phasing.BAFPhasingWriter(baf_data, phasing_results, germline_deleterious=options.germline_snps)
     writer.write_segments_FASTA(output_dir, options.basename, add_diploid=not options.no_diploid)
     writer.write_segments_csv(output_dir, options.basename + "_segments.csv")
+    if options.germline_snps:
+        writer.write_ubiq_loh_presevered_del_snps(output_dir, options.basename, phasing_results, options.delim)
 
     return 0
 
