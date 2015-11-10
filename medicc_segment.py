@@ -1,4 +1,4 @@
-#!env python
+﻿#!env python
 
 '''
 Created on 04/03/2014
@@ -23,7 +23,6 @@ sys.path.append(sys.path[0] + os.sep + "lib" + os.sep + "fstframework")
 import logging
 from optparse import OptionParser
 import numpy
-import cPickle as pickle
 
 import cnvphylo
 import cnvphylo.phasing
