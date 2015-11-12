@@ -1,4 +1,4 @@
-﻿from __future__ import division
+from __future__ import division
 import numpy as np
 import scipy as sp
 import scipy.stats
@@ -128,10 +128,6 @@ class BAFPhasing(object):
         return result
 
 
-    def __phase(self):
-        """private phasing method"""
-        pass
-
     def __join_segments(self, cutoff_quantile=0.05):
         """ creates the joint segments from the individual per-sample segments"""
         segments = self.data.segments
@@ -240,7 +236,7 @@ class BAFPhasing(object):
                 mu[:,2] = 0.5 if balanced[seg] else np.NaN
                 mu[:,3] = baftheo[seg] if ~balanced[seg] else np.NaN ## theoretical BAF
                 mu[:,4] = 1.0
-                bafll = self.__truncnormlogpdf(baf, mu, s=np.sqrt(0.0053), a=0, b=1)
+                bafll = self.truncnormlogpdf(baf, mu, s=np.sqrt(0.0053), a=0, b=1)
 
                 cnmask = cnprobes[seg_start:(seg_end+1)]
 
@@ -299,7 +295,7 @@ class BAFPhasing(object):
 
         return BAFPhasingResult(bafmax, llratio, joint_segments, joint_major, joint_minor, reference, pvals)
         
-    def __truncnormlogpdf(self, x, mu, s, a, b):
+    def truncnormlogpdf(self, x, mu, s, a, b):
         """truncated normal log pdf"""
         alpha = ( a - mu ) / s
         beta = ( b - mu ) / s
