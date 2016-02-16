@@ -340,10 +340,6 @@ class BAFPhasing(object):
         """private consensus phasing method"""
         pass
 
-    def __phase(self):
-        """private phasing method"""
-        pass
-
     def __join_segments(self, cutoff_quantile=0.05):
         """ creates the joint segments from the individual per-sample segments"""
         segments = self.data.segments
