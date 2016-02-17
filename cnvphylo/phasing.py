@@ -414,75 +414,75 @@ class BAFPhasing(object):
         segsize = segments["endpos"] - segments["startpos"]
         segsize = segsize.reset_index(drop=True)
 
-        ref_segments = segments
-        ref_segments["segsize"] = segsize
-        ref_segments = ref_segments.reset_index(drop=True)
+        # ref_segments = segments
+        # ref_segments["segsize"] = segsize
+        # ref_segments = ref_segments.reset_index(drop=True)
 
         #How to report the sample choice for each segment?
         ##A dataframe for in which the reference is determined for each segment.
         ## The default will be the sample which has the most allelic imbalance in that particular chromosome
         ## then rank the options by most -> least
         ## So we need a matrix which has nsegments rows and nsamples columns
-        reference_order = np.zeros(shape = (nsamples, 0, 0))
-        raw_input(reference_order)
+        #reference_order = np.zeros(shape = (nsamples, 0, 0))
+        #raw_input(reference_order)
 
 
 
-        raw_input("segments")
-        raw_input(ref_segments)
-        raw_input(ref_segments.shape)
+        #raw_input("segments")
+        #raw_input(ref_segments)
+        #raw_input(ref_segments.shape)
 
-        allelic_imbalance = (joint_major[:,] != joint_minor[:,]) ## informative
-        raw_input("allelic_imbalance")
-        raw_input(allelic_imbalance.shape)
-        raw_input(allelic_imbalance)
+        #allelic_imbalance = (joint_major[:,] != joint_minor[:,]) ## informative
+        #raw_input("allelic_imbalance")
+        #raw_input(allelic_imbalance.shape)
+        #raw_input(allelic_imbalance)
 
 
         ###So now need to get the size of area of allelic imbalance for each chromosome.
         ##Get chroms:
-        chromosomes =  list(set(ref_segments["chr"].tolist()))
+        #chromosomes =  list(set(ref_segments["chr"].tolist()))
         ###Now calculate size of area of loh for each chromosome
-        raw_input(chromosomes)
+        #raw_input(chromosomes)
         ###So now we need to calculate the size of each segment ( we can just use seglen)
 
         ###So for each segment we need to have a ranking of samples we want to choose.
 
         ##list(df.index)
         ##df.loc[df['column_name'] == some_value]
-        for chrom in chromosomes:
+        #for chrom in chromosomes:
             # raw_input(ref_segments.loc[ref_segments['chr'] == chrom])
             ###df.index.tolist()
-            chrom_indices = ref_segments.loc[ref_segments['chr'] == chrom].index.tolist()
+            #chrom_indices = ref_segments.loc[ref_segments['chr'] == chrom].index.tolist()
             # raw_input(chrom_indices)
             ##So now need to select the rows of the
-            seg_samp_ai_size = [0] * nsamples
+            #seg_samp_ai_size = [0] * nsamples
             # raw_input(seg_samp_ai_size) 
-            for samp in range(nsamples):
-                seg_samp_ai_size[samp] = sum(segsize[allelic_imbalance[chrom_indices,samp]])
+            #for samp in range(nsamples):
+                #seg_samp_ai_size[samp] = sum(segsize[allelic_imbalance[chrom_indices,samp]])
                 #raw_input(allelic_imbalance[chrom_indices,samp]) 
                 ##So now we need to sum the sizes of the 
                 #raw_input(sum(segsize[allelic_imbalance[chrom_indices,samp]]))
             # raw_input(seg_samp_ai_size)
-            samp_order = np.argsort(seg_samp_ai_size)[::-1]
+            #samp_order = np.argsort(seg_samp_ai_size)[::-1]
             # raw_input(samp_order)
             #samp_order = np.array([samp_order,] *3)
             # raw_input(samp_order)
             # raw_input(reference_order)
             # raw_input(reference_order.shape)
-            if reference_order.size == 0:
-                reference_order = np.vstack([samp_order] * len(chrom_indices))
-            else:
+            # if reference_order.size == 0:
+            #     reference_order = np.vstack([samp_order] * len(chrom_indices))
+            # else:
                 # raw_input(reference_order)
-                stack = np.vstack([samp_order] * len(chrom_indices))
+                # stack = np.vstack([samp_order] * len(chrom_indices))
                 # raw_input(stack)
 
-                reference_order = np.vstack((reference_order, stack))
+                # reference_order = np.vstack((reference_order, stack))
             #     raw_input(reference_order)
             # raw_input(reference_order)
 
                 # allelic_imbalance.loc
-        raw_input("reference_order.shape")
-        raw_input(reference_order.shape)
+        # raw_input("reference_order.shape")
+        # raw_input(reference_order.shape)
         #If there's a tie th
 
         joint_total = joint_minor + joint_major
@@ -553,9 +553,9 @@ class BAFPhasing(object):
             #raw_input(joint_minor[:,samp])
             balanced[loh] = False ## for the 0-0 case
             ###OJO
-            raw_input("joint_major")
-            raw_input("OJO")
-            raw_input(joint_major)
+            # raw_input("joint_major")
+            # raw_input("OJO")
+            # raw_input(joint_major)
 
 
             for seg in range(nsegments): 
