@@ -3,8 +3,8 @@
 
 ## Download: ##
 
-* Pull the MEDICC repository using "git pull https://rfs@bitbucket.org/rfs/medicc.git"
-* Navigate into the "medicc/lib" subfolder and pull the FSTFramework respository using "git pull https://rfs@bitbucket.org/rfs/fstframework.git"
+* Clone the MEDICC repository using "git clone https://rfs@bitbucket.org/rfs/medicc.git"
+* Navigate into the "medicc/lib" subfolder and pull the FSTFramework respository using "git clone https://rfs@bitbucket.org/rfs/fstframework.git"
 
 ## Other requirements: ##
 
