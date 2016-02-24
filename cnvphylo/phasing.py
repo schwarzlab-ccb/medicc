@@ -503,6 +503,13 @@ class BAFPhasing(object):
 
         ## public segment annotations (one per segment):
         reference = np.ones(nsegments, dtype=int) * -1 ## sample idx acting as reference
+        #So here for each chromosome we need to set it according
+        ##Get chroms:
+        chromosomes =  list(set(ref_segments["chr"].tolist()))
+        raw_input(chromosomes)
+        allelic_imbalance = (joint_major[:,] != joint_minor[:,]) ## informative
+        raw_input(allelic_imbalance.shape)
+
 
         #Should never fail as the last tuple limit is inf...
         #Required to accept second argument of axis but this isn't used by the function
