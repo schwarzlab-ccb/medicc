@@ -164,7 +164,7 @@ def main():
 
     #patient = os.path.basename(output_dir)
     ##segments and swapped segments should go into the top level
-    swapped_segments.to_csv(band_switch_dir + "/" + options.basename + "_band_switch_segs_txt", sep='\t')
+    swapped_segments.to_csv(band_switch_dir + "/" + options.basename + "_band_switch_segs.txt", sep='\t')
     #Problem now of recovering the original segments that these were part of.
 
     #For now do this in R using the swapped segs file and the original segmentation file,
@@ -177,12 +177,9 @@ def main():
     ##What if one consensus segment is swapped but in the original data these two segments are
     ##incorporated together in a single segment?
 
-
     #Get chromosomes which exhibit the flipping so that they can be printed
     chroms_to_print = phasing_results.joint_segments.iloc[index_list][["chr"]]
     chroms_to_print = chroms_to_print["chr"].tolist()
-
-
 
 
 
@@ -192,15 +189,15 @@ def main():
         for chr in baf_data.chrs:
             logging.info("Chromosome " + str(chr))
             plotter.plot(chr, os.path.join(all_chrom_images_dir, "phasing_chr" + str(chr) + ".png"), dpi=options.dpi)
-        for chr in baf_data.chrs:
-            if chr in chroms_to_print:
-                logging.info("Chromosome " + str(chr))
-                plotter.plot(chr, os.path.join(band_switch_chrom_images_dir, "phasing_chr" + str(chr) + ".png"), dpi=options.dpi)
+        # for chr in baf_data.chrs:
+        #     if chr in chroms_to_print:
+        #         logging.info("Chromosome " + str(chr))
+        #         plotter.plot(chr, os.path.join(band_switch_chrom_images_dir, "phasing_chr" + str(chr) + ".png"), dpi=options.dpi)
 
     logging.info("Writing results...")   
     writer = cnvphylo.phasing.BAFPhasingWriter(baf_data, phasing_results, germline_deleterious=options.germline_snps, baf_file=logr_file)
     # writer.write_segments_FASTA(output_dir, options.basename, add_diploid=not options.no_diploid)
-    writer.write_segments_csv(output_dir, options.basename + "_pyclone_format_segments.csv")
+    writer.write_segments_csv(output_dir, options.basename + "_pyclone_format_segments.txt")
     if options.germline_snps:
         writer.write_ubiq_loh_preserved_del_snps(snp_band_categories_dir, options.basename, phasing_results, options.delim)
 
