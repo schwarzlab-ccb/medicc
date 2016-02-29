@@ -7,7 +7,7 @@ import os.path
 
 IS_WINDOWS = os.name=="nt"
 PROJECT_HOME = os.path.split(os.path.realpath(__file__))[0]
-FST_DIR = os.path.abspath(PROJECT_HOME + "/../edit_distance_large_CNAs")
+FST_DIR = os.path.abspath(PROJECT_HOME + "/../edit_distance_large_cnas")
 
 class CnvBaseConfig(object):
     def __init__(self, cnv_symbol_file=None, alphabet=None, pdt_parens_file = None):
