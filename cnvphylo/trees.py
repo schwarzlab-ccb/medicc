@@ -12,13 +12,13 @@ import Bio.Nexus
 import numbers
 import copy
 import sys
-from cnv_simulate_data import CHR_SEPARATOR
 import tempfile
 import biotools
 import os
 import subprocess
 
 SS_TAXON_SEPERATOR = ","
+CHR_SEPARATOR = "X"
 
 class NeighbourJoining(object):
     """ computes a neighbour joining tree from a distance matrix """
