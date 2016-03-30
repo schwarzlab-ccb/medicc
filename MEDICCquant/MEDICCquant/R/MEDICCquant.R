@@ -10,7 +10,9 @@ medicc.clonal.expansion=function(D, n=30){
     return(list(ce.index=NA, nsamples=NA, avgdist = NA, PPP = NA))
   }
   dip.idx = grep("diploid",rownames(mydist))
-  mydist = mydist[-dip.idx,-dip.idx]
+  if (length(dip.idx)>0) {
+      mydist = mydist[-dip.idx,-dip.idx]
+  }
   Kdist = medicc.dist.to.kernmat(mydist)
   KPCA=kpca(Kdist)
 
@@ -100,7 +102,7 @@ medicc.test.for.star.topology = function(D) {
 
 medicc.test.for.molecular.clock = function(D, diploid=0) {
     suppressWarnings(if (is.na(D)) return(NA))
-    
+
     ## extract distances from diploid
     idx = diploid
     if (diploid<=0) {
@@ -111,17 +113,17 @@ medicc.test.for.molecular.clock = function(D, diploid=0) {
       }
     }
     p=D[idx,-idx] ## distances from diploid to all others but diploid
-    
-    
+
+
     ## scale the residuals by the square root of their variance (their sd)
     ## the estimates p are normal distributed with mean t (time of divergence) and variance t.
     res=(mean(p) - p) / sqrt(p)
     res= t(res) %*% res
-    
+
     ## the sum of squared residuals is therefore chisquare distributed with |p| degrees
     ## of freedom. (Tim Massingam, personal communication)
     prob=pchisq(res, df=length(p))
-    
+
     return(1-prob) ## the p-value
 }
 
@@ -155,14 +157,14 @@ medicc.write.distance.matrix = function(D, filename, strict.phylip.labels=TRUE) 
     text = lapply(d, .as.phylip.dist, labels, strict.phylip.labels)
     return(do.call(c, text))
   }
-  
+
   if(class(d)!="dist" & class(d)!="matrix") {
     warning("D must be distance object or matrix!")
     return(NULL);
   }
   dm=as.matrix(d);
   n=nrow(dm);
-  
+
   if (is.null(labels)) {
     labels = rownames(dm);
     if (is.null(labels)) {
@@ -174,14 +176,14 @@ medicc.write.distance.matrix = function(D, filename, strict.phylip.labels=TRUE) 
   if (any(dupes)) {
     labels[which(dupes)] = sprintf("%-10s",paste(substr(labels[which(dupes)],1,8),1:length(which(dupes)),sep=""))
   }
-  
+
   text=vector(mode="character");
   text[1]=n;
-  
+
   for (i in 1:n) {
     text[i+1]=paste(labels[i],paste(dm[i,],collapse=" "),sep=" ");
   }
-  
+
   return(text);
 }
 
