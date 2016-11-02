@@ -30,8 +30,6 @@
 
 ./medicc.py examples/example1/desc.txt examples/example1.out -v
 
-* In case of problems or questions, contact me at rfs32@cam.ac.uk
-
 ## Troubleshooting: ##
 
 * **OpenFST:** The OpenFST make files install parts of the OpenFST shared libraries in a "fst" subfolder under the chosen install prefix, by default /usr/local/lib/fst 
@@ -44,7 +42,7 @@ If you install the OpenFST libraries to a custom location the cExtensions makefi
 * **Phylip:** There seems to be an installation of PHYLIP that does not contain separate "fitch", "kitsch" and "neighbor" executables, which MEDICC will look for. Instead in these installations the programs are called using "phylip fitch" commands and similar. This will lead to MEDICC not finding the executables. As a workaround, put shell scripts in your path called "fitch", "kitsch" and "neighbor" which call "phylip fitch", "phylip kitsch" and "phylip neighbor" respectively.
 
 ## Contact: ##
-Email questions, feature requests and bug reports to **Roland Schwarz, rfs32 at cam.ac.uk**.
+Email questions, feature requests and bug reports to **Roland Schwarz, roland.schwarz@mdc-berlin.de**.
 
 ## Please cite: ##
 
