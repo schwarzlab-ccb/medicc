@@ -95,8 +95,6 @@ class DualTreeFactory(object):
                           default = False, help = "assume molecular clock (Fitch Margoliash only)")
         parser.add_option("","--ancestor-only", action="store_true", dest="ancestor_only",
                           default=False, help = "reconstruct ancestors only (needs full directory tree from previous -s run)")
-        parser.add_option("-j", "--neighbour-joining", action="store_true", dest = "use_nj",
-                          default = False, help = "use neighbor joining for tree reconstruction instead of Fitch Margoliash (disables clock)")
         parser.add_option("", "--disable-logo", action="store_true", dest = "disable_logo",
                           default = False, help = "do not create sequence logos")
         parser.add_option("", "--asymmetric", action="store_true", dest = "asymmetric",
@@ -145,10 +143,7 @@ class DualTreeFactory(object):
             else: ## resolve and compute distances
                 algo.distanceModule = ModuleDistancesPerAllele(algo, options.asymmetric)
 
-        if options.use_nj:
-            algo.treeModule = ModuleTreeNeighbourJoining(algo)
-        else:
-            algo.treeModule = ModuleTreeFitchMargoliash(algo, options.assume_clock)
+        algo.treeModule = ModuleTreeNeighbourJoining(algo)
         
         ## choose correct ancestor module
         if not options.short:
