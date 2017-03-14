@@ -2,55 +2,77 @@
 
 ## make xt fst
 ## create only symbol table
-../create_cnv_fst.py -c m -a 0123456789a -zx -p pdtparens.txt -n 1024 -s cnv.symbols tmp.fst 
-rm tmp.fst
+alpha="0123456789a"
+#alpha="0123"
+alphalen=${#alpha}
+repdel=$(($alphalen - 1))
+repamp=$(($alphalen - 2))
+echo "Alphabet: $alpha"
+echo "Number of amplification steps $repamp"
+echo "Number of deletion steps $repdel"
+
+echo -n 'Creating symbol tables...'
+../create_symbol_tables.py ./ -n 1024 -x X -a "$alpha" -p pdtparens.txt -s cnv.symbols
+echo 'done.'
+
+## no length scoring
+echo -n 'Creating one step amp and del FSTs...'
+../create_cnv_fst.py -c del -a "$alpha" -x X ed_del_step1_nls.txt
+../create_cnv_fst.py -c amp -a "$alpha" -x X ed_amp_step1_nls.txt 
+
+fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols --keep_isymbols --keep_osymbols ed_amp_step1_nls.txt ed_amp_step1_nls.fst
+fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols --keep_isymbols --keep_osymbols ed_del_step1_nls.txt ed_del_step1_nls.fst
+echo 'done.'
+
+echo -n 'Expanding amp FST'
+../fst_tools/fst_multicmd.py -c fstcompose -r "$repamp" ed_amp_step1_nls.fst -ms > ed_amp_full_nls.fst
+echo 'done'
+
+echo -n 'Expanding del FST'
+../fst_tools/fst_multicmd.py -c fstcompose -r "$repdel" ed_del_step1_nls.fst -ms > ed_del_full_nls.fst
+echo 'done.'
+
+echo -n 'Combining amp and del FST...'
+fstarcsort --sort_type=olabel ed_del_full_nls.fst | fstcompose - ed_amp_full_nls.fst > ed_asymm_nls_tmp.fst
+echo 'done.'
+
+echo -n 'Minimizing combined FST...'
+../fst_tools/encode_and_minimize.sh ed_asymm_nls_tmp.fst > ed_asymm_nls.fst
+echo 'done.'
+
+echo -n 'Building symmetric FST'
+#fstinvert ed_asymm_nls.fst | fstarcsort --sort_type="olabel" | fstcompose - ed_asymm_nls.fst > ed_symm_nls.fst
+fstinvert ed_asymm_nls.fst | fstunion - ed_asymm_nls.fst | fstrmepsilon > ed_symm_nls.fst
+echo 'done.'
 
 
-../create_cnv_fst.py -c m ed_asymm_nls_step1_xt.fst -a 0123456789a -x
-##fstmake.sh ed_asymm_nls_step1_xt.fst cnv.symbols > ed_asymm_nls_step1_xt.bin 
-fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols ed_asymm_nls_step1_xt.fst > ed_asymm_nls_step1_xt.bin
-fst_multicmd.py -c fstcompose -r 15 ed_asymm_nls_step1_xt.bin -ms > ed_asymm_nls_xt_nosym.bin
+## length scoring
+echo -n 'Creating one step amp and del FSTs...'
+../create_cnv_fst.py -c del -a "$alpha" -x X -e 0.1 ed_del_step1_ls.txt
+../create_cnv_fst.py -c amp -a "$alpha" -x X -e 0.1 ed_amp_step1_ls.txt 
 
-fstinvert ed_asymm_nls_xt_nosym.bin | fstarcsort --sort_type="olabel" | fstcompose - ed_asymm_nls_xt_nosym.bin > ed_symm_nls_large_xt.bin
-fstencode_and_minimize.sh ed_symm_nls_large_xt.bin > ed_symm_nls_xt_nosymbols.bin
+fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols --keep_isymbols --keep_osymbols ed_amp_step1_ls.txt ed_amp_step1_ls.fst
+fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols --keep_isymbols --keep_osymbols ed_del_step1_ls.txt ed_del_step1_ls.fst
+echo 'done.'
 
-fstsymbols --isymbols=cnv.symbols --osymbols=cnv.symbols ed_symm_nls_xt_nosymbols.bin > ed_symm_nls_xt.bin
-fstsymbols --isymbols=cnv.symbols --osymbols=cnv.symbols ed_asymm_nls_xt_nosym.bin > ed_asymm_nls_xt.bin
+echo -n 'Expanding amp FST'
+../fst_tools/fst_multicmd.py -c fstcompose -r "$repamp" ed_amp_step1_ls.fst -ms > ed_amp_full_ls.fst
+echo 'done'
 
-## first create the irreversible FST for pairwise distances
-../create_cnv_fst.py -c m -a 01234 -zx -p pdtparens.txt -n 1024 ed_asymm_nls_step1.fst 
-##fstmake.sh ed_asymm_nls_step1.fst cnv.symbols > ed_asymm_nls_step1.bin 
-fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols ed_asymm_nls_step1.fst > ed_asymm_nls_step1.bin
+echo -n 'Expanding del FST'
+../fst_tools/fst_multicmd.py -c fstcompose -r "$repdel" ed_del_step1_ls.fst -ms > ed_del_full_ls.fst
+echo 'done.'
 
-fst_multicmd.py -c fstcompose -r 4 ed_asymm_nls_step1.bin -s > ed_asymm_nls_pre.bin ## originally -m as well
-fstencode --encode_labels ed_asymm_nls_pre.bin codex | fstdeterminize | fstminimize | fstencode --decode - codex > ed_asymm_nls_no_symbols.bin
-fstsymbols --isymbols=cnv.symbols --osymbols=cnv.symbols ed_asymm_nls_no_symbols.bin > ed_asymm_nls.bin
+echo -n 'Combining amp and del FST...'
+fstarcsort --sort_type=olabel ed_del_full_ls.fst | fstcompose - ed_amp_full_ls.fst > ed_asymm_ls_tmp.fst
+echo 'done.'
 
-
-fstinvert ed_asymm_nls.bin | fstarcsort --sort_type="olabel" | fstcompose - ed_asymm_nls.bin > ed_symm_nls_large.bin
-#fstencode_and_minimize.sh ed_symm_nls_large.bin > ed_symm_nls.bin
-cp ed_symm_nls_large.bin ed_symm_nls.bin
-
-# ../medicc_binaries/bin/productfst ed_symm_nls.bin > ed_symm_dual.bin
-
-## now the non reversible fst with length scoring for ancestral reconstruction
-../create_cnv_fst.py -c l ed_asymm_ls_step1.fst -a 01234 -z
-fstmake.sh ed_asymm_ls_step1.fst cnv.symbols > ed_asymm_ls_step1.bin 
-fst_multicmd.py -c fstcompose -r 4 ed_asymm_ls_step1.bin -s > ed_asymm_ls_large.bin
-
-fstencode --encode_labels ed_asymm_ls_large.bin codex | fstdeterminize --delta=1 | fstminimize | fstencode --decode - codex | fstprint | fstcompile --keep_isymbols --keep_osymbols --isymbols=./cnv.symbols --osymbols=./cnv.symbols > ed_asymm_ls.bin
+cp ed_asymm_ls_tmp.fst ed_asymm_ls.fst
+#echo -n 'Minimizing combined FST...'
+#../fst_tools/encode_and_minimize.sh ed_asymm_ls_tmp.fst > ed_asymm_ls.fst
+#echo 'done.'
 
 
 
-rm ed_asymm_nls_step1.*
-rm ed_asymm_nls_no_symbols.bin
-rm ed_asymm_nls_xt_nosym.bin
-rm ed_asymm_nls_pre.bin
-rm ed_asymm_nls_step1_xt.*
-rm ed_asymm_ls_step1.*
-rm ed_symm_nls_large.bin
-rm ed_symm_nls_large_xt.bin
-rm ed_symm_nls_xt_nosymbols.bin
-rm ed_asymm_ls_large.bin
-
-
+rm ed_amp_step1_nls.txt ed_amp_step1_nls.fst ed_del_step1_nls.txt ed_del_step1_nls.fst ed_amp_full_nls.fst ed_del_full_nls.fst ed_asymm_nls_tmp.fst
+rm ed_amp_step1_ls.txt ed_amp_step1_ls.fst ed_del_step1_ls.txt ed_del_step1_ls.fst ed_amp_full_ls.fst ed_del_full_ls.fst ed_asymm_ls_tmp.fst

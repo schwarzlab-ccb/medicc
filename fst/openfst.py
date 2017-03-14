@@ -43,7 +43,7 @@ COMMAND_COMPOSE="fstcompose"
 COMMAND_INTERSECT="fstintersect"
 COMMAND_UNION="fstunion"
 
-C_EXTENSIONS_PATH = os.path.abspath(os.patch.join(MODULE_BASE_PATH, "../cExtensions/"))
+C_EXTENSIONS_PATH = os.path.abspath(os.path.join(MODULE_BASE_PATH, "../cExtensions/"))
 
 COMMAND_PDTINTERSECT_W32 = C_EXTENSIONS_PATH + "/pdtintersect.exe"
 ALIGN_BINARY_LOG_W32 = C_EXTENSIONS_PATH + "/fst_align_log.exe"

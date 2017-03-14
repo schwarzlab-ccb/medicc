@@ -38,7 +38,7 @@ endif
 # Add inputs and outputs from these tool invocations to the build variables 
 
 # All Target
-all: pdtintersect fst_align_log fst_align_std fst_sp_std fst_align_log_ngram fst_align_log_ngram_pairwise normalize_alphabet
+all: pdtintersect fst_align_log fst_align_std fst_sp_std
 
 
 # Tool invocations
@@ -50,28 +50,19 @@ all: pdtintersect fst_align_log fst_align_std fst_sp_std fst_align_log_ngram fst
 #	@echo ' '
 
 fst_library: fst_library.cpp
-	g++ -c fst_library.cpp -o fst_library.o -lfst -ldl -O3
+	g++ -c fst_library.cpp -o fst_library.o -lfst -ldl -O3 -std=gnu++11
 
 pdtintersect: pdtintersect.cpp
-	g++ -o pdtintersect pdtintersect.cpp -lfst -ldl -O3
+	g++ -o pdtintersect pdtintersect.cpp -lfst -ldl -O3 -std=gnu++11
 
 fst_align_log: fst_align_log.cpp
-	g++ -o fst_align_log fst_align_log.cpp -lfst -ldl -O3
-
-fst_align_log_ngram: fst_align_log_ngram.cpp
-	g++ -o fst_align_log_ngram fst_align_log_ngram.cpp -lfst -ldl -O3
-
-fst_align_log_ngram_pairwise: fst_align_log_ngram_pairwise.cpp
-	g++ -o fst_align_log_ngram_pairwise fst_align_log_ngram_pairwise.cpp -lfst -ldl -lfstfar -O3 -L $(FST_LIB)
+	g++ -o fst_align_log fst_align_log.cpp -lfst -ldl -O3 -std=gnu++11
 
 fst_align_std: fst_align_std.cpp fst_library.h fst_library.cpp
-	g++ -o fst_align_std fst_align_std.cpp -lfst -ldl -O3
+	g++ -o fst_align_std fst_align_std.cpp -lfst -ldl -O3 -std=gnu++11
 
 fst_sp_std: fst_sp_std.cpp fst_library.h fst_library.cpp
-	g++ -o fst_sp_std fst_sp_std.cpp -lfst -ldl -O3
-
-normalize_alphabet: normalize_alphabet.cpp fst_library.h fst_library.cpp
-	g++ -o normalize_alphabet normalize_alphabet.cpp -lfst -ldl -O3
+	g++ -o fst_sp_std fst_sp_std.cpp -lfst -ldl -O3 -std=gnu++11
 
 
 # Other Targets

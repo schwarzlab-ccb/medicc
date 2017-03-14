@@ -5,9 +5,12 @@ Thumbs.db
 *.o
 *.exe
 *.pyproj
+*.sln
 *.d
 .RData
 .Rhistory
 .Rproj.user
 *.Rproj
+.gitattributes
+.vs
 
