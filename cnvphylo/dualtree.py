@@ -92,8 +92,8 @@ class DualTreeFactory(object):
 						  default = False, help = "Sum alleles to total CN before distance computation, implies -s")
 		parser.add_option("","--ancestor-only", action="store_true", dest="ancestor_only",
 						  default=False, help = "reconstruct ancestors only (needs full directory tree from previous -s run)")
-		parser.add_option("", "--disable-logo", action="store_true", dest = "disable_logo",
-						  default = False, help = "do not create sequence logos")
+		parser.add_option("", "--enable-logo", action="store_true", dest = "enable_logo",
+						  default = False, help = "try to create sequence logos (requires weblogolib)")
 		parser.add_option("", "--asymmetric", action="store_true", dest = "asymmetric",
 						  default = False, help = "compute asymmetric distances, implies -s")
 		
@@ -144,7 +144,7 @@ class DualTreeFactory(object):
 		
 		## choose correct ancestor module
 		if not options.short:
-			algo.ancestorModule = ModuleAncestorsPerAllele(algo, False, not options.disable_logo)
+			algo.ancestorModule = ModuleAncestorsPerAllele(algo, False, options.enable_logo)
 		
 		return algo
 		
