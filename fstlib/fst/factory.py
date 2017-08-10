@@ -309,7 +309,7 @@ class FSTFactory:
 
 		myfst.add_transitions([(0, 1, s, t, 1) for s in alphabet for t in alphabet if cls._hexdist_signed(t, s) == 1 if s!='0']) ## event open transitions
 		myfst.add_transitions([(1, 1, s, t, extend_cost) for s in alphabet for t in alphabet if cls._hexdist_signed(t, s) == 1 if s!='0']) ## event extend transitions
-		myfst.add_transition((1,1,'0','0', 0))
+		#myfst.add_transition((1,1,'0','0', 0))
 
 		myfst.add_transitions([(1, 0, s, s, 0) for s in alphabet]) ## match return
 		if separator is not None: myfst.add_transition((1, 0, separator, separator, 0)) ## separator

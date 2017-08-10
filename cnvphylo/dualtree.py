@@ -7,11 +7,11 @@ Created on 31 Mar 2011
 import cnvphylo
 import commons.tools.log
 import Bio.SeqIO
-import fst
-import fst.factory
-import fst.io
-import fst.openfst
-from fst.fst import *
+import fstlib.fst
+import fstlib.fst.factory
+import fstlib.fst.io
+import fstlib.fst.openfst
+from fstlib.fst.fst import *
 import os
 from subprocess import Popen, CalledProcessError
 import subprocess
@@ -30,7 +30,7 @@ from cnvphylo.trees import TreeTools, TreesError
 import cnvphylo.biotools 
 import shutil
 import collections
-from fst.factory import FSTFactory
+from fstlib.fst.factory import FSTFactory
 import glob
 
 DISTANCE_FILENAME_A = "allele_A.dist"
@@ -444,7 +444,7 @@ class ModuleSequencesAsPushdownAcceptors(object):
 			cur_minor = seqs_minor[idx_minor.index(cur_major.id)]
 			
 			## create FST and add states as many as sequence long + 1
-			myfst = fst.fst.Fst()
+			myfst = fstlib.fst.fst.Fst()
 			startState = myfst.add_state(is_final=False)
 
 			seqlen = len(cur_major.seq) 
@@ -669,7 +669,7 @@ class ModuleDistancesPerAllele(object):
 		self.parent = parent
 		self.log = self.parent.app.log
 		self.asymmetric = asymmetric
-		self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
+		self.fstlib = fstlib.fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
 
 	def run(self, files, labels, working_dir):
 
@@ -718,15 +718,15 @@ class ModulePhaseAllelesPDT(object):
 			
 		## now convert to position specific HMM
 		self.log.write("Parsing input FST...")
-		reader = fst.io.OpenFstTextReader(StringIO.StringIO(textual_fst))
+		reader = fstlib.fst.io.OpenFstTextReader(StringIO.StringIO(textual_fst))
 		fstobj = reader.create_fst()
 		self.log.writeln("done!")
 	
 		self.log.write("Running Posterior Decoding...")
-		algo = fst.algos.PosteriorDecodingCountDP(fstobj)
+		algo = fstlib.fst.algos.PosteriorDecodingCountDP(fstobj)
 		self.log.writeln("done!")
 	
-		myfst = fst.factory.FSTFactory.create_fixed_length_hmm_from_counts(algo.posterior)
+		myfst = fstlib.fst.factory.FSTFactory.create_fixed_length_hmm_from_counts(algo.posterior)
 		return myfst
 	 
 	def _find_center_from_triples(self, distmat, input_sequences):
@@ -836,8 +836,8 @@ class ModulePhaseAllelesPDT(object):
 			assert(len(splitstring)==2)
 			alleleA = splitstring[0]
 			alleleB = splitstring[1][::-1] ## invert because of the way context-free grammars are evaluated (inside-out)
-			fstA = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleA], ALPHABET, 0)
-			fstB = fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleB], ALPHABET, 0)
+			fstA = fstlib.fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleA], ALPHABET, 0)
+			fstB = fstlib.fst.factory.FSTFactory.create_fixed_length_hmm_from_sequences([alleleB], ALPHABET, 0)
 			filenameA = files[index] + "_A"
 			filenameB = files[index] + "_B"
 			with open("%s/%s.bin" % (working_dir, filenameA), "wb") as fdA:
@@ -878,7 +878,7 @@ class ModuleDistancesTotalCN(object):
 	def __init__(self, algo):
 		self.parent = algo
 		self.log = self.parent.app.log
-		self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
+		self.fstlib = fstlib.fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
 	
 	def run(self, files, labels,  workingDir):
 		
@@ -932,7 +932,7 @@ class ModuleAncestorsPerAllele(object):
 
 		self.NodeInfo = collections.namedtuple("NodeInfo", ["approx_full", "approx_split", "exact", "estimate"])
 		
-		self.fstlib = fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
+		self.fstlib = fstlib.fst.openfst.OpenFST(self.parent.app.config.alphabet, self.parent.app.config.symbol_file, self.parent.app.config.pdt_parens_file)
 		self.aligner_symm = None
 		self.aligner_asymm = None
 		self.cnvtools = None
@@ -1033,15 +1033,15 @@ class ModuleAncestorsPerAllele(object):
 			
 				## now convert to position specific HMM
 				self.log.write("Parsing input FST...")
-				reader = fst.io.OpenFstTextReader(StringIO.StringIO(textual_fst))
+				reader = fstlib.fst.io.OpenFstTextReader(StringIO.StringIO(textual_fst))
 				fstobj = reader.create_fst()
 				self.log.writeln("done!")
 	
 				self.log.write("Running Posterior Decoding...")
-				algo = fst.algos.PosteriorDecodingCountDP(fstobj)
+				algo = fstlib.fst.algos.PosteriorDecodingCountDP(fstobj)
 				self.log.writeln("done!")
 	
-				myfst = fst.factory.FSTFactory.create_fixed_length_hmm_from_counts(algo.posterior)
+				myfst = fstlib.fst.factory.FSTFactory.create_fixed_length_hmm_from_counts(algo.posterior)
 				return (myfst, algo)
 				
 			def _to_count_matrix(algo):
@@ -1110,8 +1110,8 @@ class ModuleAncestorsPerAllele(object):
 					fd.write(estimate)
 					
 				txtestimate = self.cnvtools.bprint(estimate)
-				dfs = fst.algos.PathDepthFirstSearchNew(
-						fst.io.OpenFstTextReader(StringIO.StringIO(txtestimate)).create_fst())
+				dfs = fstlib.fst.algos.PathDepthFirstSearchNew(
+						fstlib.fst.io.OpenFstTextReader(StringIO.StringIO(txtestimate)).create_fst())
 				
 				txtseq = "".join([p.symbol_from for p in dfs.get_paths().next()])
 				textseqs.append(txtseq)

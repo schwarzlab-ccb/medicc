@@ -2,8 +2,8 @@
 
 import sys
 from optparse import OptionParser
-from fst.fst import *
-from fst.factory import FSTFactory
+from fstlib.fst import fst
+from fstlib.fst.factory import FSTFactory
 import os
 
 usage = "USAGE: %prog <output_dir>"

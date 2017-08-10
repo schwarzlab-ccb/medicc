@@ -2,8 +2,10 @@
 
 ## make xt fst
 ## create only symbol table
+
 alpha="0123456789a"
 #alpha="0123"
+
 alphalen=${#alpha}
 repdel=$(($alphalen - 1))
 repamp=$(($alphalen - 2))
@@ -25,11 +27,11 @@ fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols --keep_isymbols --keep_
 echo 'done.'
 
 echo -n 'Expanding amp FST'
-../fst_tools/fst_multicmd.py -c fstcompose -r "$repamp" ed_amp_step1_nls.fst -ms > ed_amp_full_nls.fst
+../fstlib/fst_multicmd.py -c fstcompose -r "$repamp" ed_amp_step1_nls.fst -ms > ed_amp_full_nls.fst
 echo 'done'
 
 echo -n 'Expanding del FST'
-../fst_tools/fst_multicmd.py -c fstcompose -r "$repdel" ed_del_step1_nls.fst -ms > ed_del_full_nls.fst
+../fstlib/fst_multicmd.py -c fstcompose -r "$repdel" ed_del_step1_nls.fst -ms > ed_del_full_nls.fst
 echo 'done.'
 
 echo -n 'Combining amp and del FST...'
@@ -37,14 +39,21 @@ fstarcsort --sort_type=olabel ed_del_full_nls.fst | fstcompose - ed_amp_full_nls
 echo 'done.'
 
 echo -n 'Minimizing combined FST...'
-../fst_tools/encode_and_minimize.sh ed_asymm_nls_tmp.fst > ed_asymm_nls.fst
+../fstlib/fstencode_and_minimize.sh ed_asymm_nls_tmp.fst > ed_asymm_nls_tmp2.fst
 echo 'done.'
 
-echo -n 'Building symmetric FST'
-#fstinvert ed_asymm_nls.fst | fstarcsort --sort_type="olabel" | fstcompose - ed_asymm_nls.fst > ed_symm_nls.fst
-fstinvert ed_asymm_nls.fst | fstunion - ed_asymm_nls.fst | fstrmepsilon > ed_symm_nls.fst
+echo -n 'Adding Zeros to combined FST...'
+fstprint ed_asymm_nls_tmp2.fst | ../fstlib/fst_add_zeros.py | fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols --keep_isymbols --keep_osymbols > ed_asymm_nls.fst
 echo 'done.'
 
+echo -n 'Building symmetric FST...'
+fstinvert ed_asymm_nls.fst | fstarcsort --sort_type="olabel" | fstcompose - ed_asymm_nls.fst > ed_symm_nls_tmp.fst
+#fstinvert ed_asymm_nls.fst | fstunion - ed_asymm_nls.fst | fstrmepsilon > ed_symm_nls.fst
+echo 'done.'
+
+echo -n 'Minimizing symmetric FST...'
+../fstlib/fstencode_and_minimize.sh ed_symm_nls_tmp.fst > ed_symm_nls.fst
+echo 'done.'
 
 ## length scoring
 echo -n 'Creating one step amp and del FSTs...'
@@ -56,23 +65,25 @@ fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols --keep_isymbols --keep_
 echo 'done.'
 
 echo -n 'Expanding amp FST'
-../fst_tools/fst_multicmd.py -c fstcompose -r "$repamp" ed_amp_step1_ls.fst -ms > ed_amp_full_ls.fst
+../fstlib/fst_multicmd.py -c fstcompose -r "$repamp" ed_amp_step1_ls.fst -ms > ed_amp_full_ls.fst
 echo 'done'
 
 echo -n 'Expanding del FST'
-../fst_tools/fst_multicmd.py -c fstcompose -r "$repdel" ed_del_step1_ls.fst -ms > ed_del_full_ls.fst
+../fstlib/fst_multicmd.py -c fstcompose -r "$repdel" ed_del_step1_ls.fst -ms > ed_del_full_ls.fst
 echo 'done.'
 
 echo -n 'Combining amp and del FST...'
 fstarcsort --sort_type=olabel ed_del_full_ls.fst | fstcompose - ed_amp_full_ls.fst > ed_asymm_ls_tmp.fst
 echo 'done.'
 
-cp ed_asymm_ls_tmp.fst ed_asymm_ls.fst
-#echo -n 'Minimizing combined FST...'
-#../fst_tools/encode_and_minimize.sh ed_asymm_ls_tmp.fst > ed_asymm_ls.fst
-#echo 'done.'
+echo -n 'Minimizing combined FST...'
+../fstlib/fstencode_and_minimize.sh ed_asymm_ls_tmp.fst > ed_asymm_ls_tmp2.fst
+echo 'done.'
+
+echo -n 'Adding Zeros to combined FST...'
+fstprint ed_asymm_ls_tmp2.fst | ../fstlib/fst_add_zeros.py | fstcompile --isymbols=cnv.symbols --osymbols=cnv.symbols --keep_isymbols --keep_osymbols > ed_asymm_ls.fst
+echo 'done.'
 
 
-
-rm ed_amp_step1_nls.txt ed_amp_step1_nls.fst ed_del_step1_nls.txt ed_del_step1_nls.fst ed_amp_full_nls.fst ed_del_full_nls.fst ed_asymm_nls_tmp.fst
-rm ed_amp_step1_ls.txt ed_amp_step1_ls.fst ed_del_step1_ls.txt ed_del_step1_ls.fst ed_amp_full_ls.fst ed_del_full_ls.fst ed_asymm_ls_tmp.fst
+#rm ed_amp_step1_nls.txt ed_amp_step1_nls.fst ed_del_step1_nls.txt ed_del_step1_nls.fst ed_amp_full_nls.fst ed_del_full_nls.fst ed_asymm_nls_tmp.fst
+#rm ed_amp_step1_ls.txt ed_amp_step1_ls.fst ed_del_step1_ls.txt ed_del_step1_ls.fst ed_amp_full_ls.fst ed_del_full_ls.fst ed_asymm_ls_tmp.fst

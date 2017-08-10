@@ -38,7 +38,7 @@ endif
 # Add inputs and outputs from these tool invocations to the build variables 
 
 # All Target
-all: pdtintersect fst_align_log fst_align_std fst_sp_std
+all: pdtintersect fst_align_log fst_align_std fst_sp_std lazydetmin
 
 
 # Tool invocations
@@ -63,6 +63,9 @@ fst_align_std: fst_align_std.cpp fst_library.h fst_library.cpp
 
 fst_sp_std: fst_sp_std.cpp fst_library.h fst_library.cpp
 	g++ -o fst_sp_std fst_sp_std.cpp -lfst -ldl -O3 -std=gnu++11
+
+lazydetmin: lazydetmin.cpp
+	g++ -o lazydetmin lazydetmin.cpp -lfst -ldl -O3 -std=gnu++11
 
 
 # Other Targets

@@ -10,16 +10,16 @@ import subprocess
 from subprocess import Popen 
 import shlex
 import tempfile
-from fst.factory import FSTFactory
-from fst.fst import Fst 
+from fstlib.fst.factory import FSTFactory
+from fstlib.fst.fst import Fst 
 import sys
 from Bio import SeqIO, Phylo
 from subprocess import CalledProcessError
 import numpy
 import scipy
 from StringIO import StringIO
-import fst.io 
-import fst.algos
+import fstlib.fst.io 
+import fstlib.fst.algos
 from cnvphylo import *
 import threading
 import shutil
@@ -27,7 +27,7 @@ import csv
 import glob
 import Bio.SeqIO
 import platform
-from fst.openfst import *
+from fstlib.fst.openfst import *
 
 HOME = os.getenv("HOME")
 
