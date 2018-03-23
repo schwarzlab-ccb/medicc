@@ -1,0 +1,43 @@
+<phyloxml xmlns="http://www.phyloxml.org" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.phyloxml.org http://www.phyloxml.org/1.10/phyloxml.xsd">
+  <phylogeny rooted="false">
+    <clade>
+      <name>internal_1</name>
+      <clade>
+        <name>taxon_4</name>
+        <branch_length>0.0</branch_length>
+      </clade>
+      <clade>
+        <name>internal_2</name>
+        <branch_length>0.3481</branch_length>
+        <clade>
+          <name>taxon_1</name>
+          <branch_length>0.6519</branch_length>
+        </clade>
+        <clade>
+          <name>internal_3</name>
+          <branch_length>0.32772</branch_length>
+          <clade>
+            <name>taxon_5</name>
+            <branch_length>1.45074</branch_length>
+          </clade>
+          <clade>
+            <name>internal_4</name>
+            <branch_length>1.15977</branch_length>
+            <clade>
+              <name>taxon_3</name>
+              <branch_length>1.89474</branch_length>
+            </clade>
+            <clade>
+              <name>taxon_2</name>
+              <branch_length>0.10526</branch_length>
+            </clade>
+          </clade>
+        </clade>
+      </clade>
+      <clade>
+        <name>diploid</name>
+        <branch_length>0.0</branch_length>
+      </clade>
+    </clade>
+  </phylogeny>
+</phyloxml>
