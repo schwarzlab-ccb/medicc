@@ -13,4 +13,6 @@ Thumbs.db
 *.Rproj
 .gitattributes
 .vs
-
+examples/*.out
+minimum_event_distance/*.fst
+minimum_event_distance/*.txt
