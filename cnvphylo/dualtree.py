@@ -173,7 +173,6 @@ class MEDICCApp(object):
 			self.log.writeln("Creating %s" % outputDir)
 			os.mkdir(outputDir)
 				 
-	   
 		self.config = cnvphylo.CnvBaseConfig(cnv_symbol_file = CNV_SYMBOLS_FILE, 
 									alphabet = ALPHABET,
 									pdt_parens_file=PDT_PARENS_FILE)
@@ -213,7 +212,6 @@ class MEDICCPhaseApp(object):
 			self.log.writeln("Creating %s" % outputDir)
 			os.mkdir(outputDir)
 				 
-	   
 		self.config = cnvphylo.CnvBaseConfig(cnv_symbol_file = CNV_SYMBOLS_FILE, 
 									alphabet = ALPHABET,
 									pdt_parens_file=PDT_PARENS_FILE)
@@ -694,7 +692,7 @@ class ModuleDistancesPerAllele(object):
 			fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distancesB, labels, sort=True))
 		with open(working_dir + "/" + DISTANCE_FILENAME_PAIRWISE, "w") as fd_distance:
 			fd_distance.writelines(cnvphylo.biotools.to_phylip_format(distances, labels, sort=True))
-	   
+
 		return (distances, sequencesA, sequencesB)
 
 class ModulePhaseAllelesPDT(object):
@@ -728,7 +726,7 @@ class ModulePhaseAllelesPDT(object):
 	
 		myfst = fstlib.fst.factory.FSTFactory.create_fixed_length_hmm_from_counts(algo.posterior)
 		return myfst
-	 
+
 	def _find_center_from_triples(self, distmat, input_sequences):
 		original_sequences = sequences = input_sequences[:]
 		D = distmat.copy()
@@ -973,7 +971,7 @@ class ModuleAncestorsPerAllele(object):
 		
 			## finalize it
 			ambiguity_left, ambiguity_right, txtseq_left, txtseq_right = _finalize_pair_profile(label1, label2)
-	  
+
 			rec_left = Bio.SeqRecord.SeqRecord(Bio.Seq.Seq(data=".", alphabet=None),
 				   id=label1+suffix, name=suffix.strip("_"),
 				   description=txtseq_left)
@@ -1079,7 +1077,7 @@ class ModuleAncestorsPerAllele(object):
 			def _seq_iterator():
 				yield (self.cnvtools.bproject(alignment), label_left) 
 				yield (self.cnvtools.bproject(alignment, to_output=True), label_right)
-			 
+
 			for projected, label in _seq_iterator(): ## for both left and right sequence 
 				mapped = self.cnvtools.bmap(projected, map_type="rmweight")
 				detmin = self.cnvtools.bdetmin(mapped)
@@ -1367,7 +1365,7 @@ class ModuleAncestorsPerAllele(object):
 		## now backtrack, bc we don't have a P(root) we use P(root | diploid) instead 
 		internal_nodes = output_tree.get_nonterminals(order="level")
 		self.log.writeln("Internal node order: " + " -> ".join([n.name for n in internal_nodes]))
-	  
+
 		previous = output_tree.find_clades(name=self.diploid).next()
 		for intnode in internal_nodes:
 			if not output_tree.root == intnode:
@@ -1411,7 +1409,6 @@ class TaskInfo(object):
 		self.output_dir = output_dir
 		self.exception = exception
 		
-   
 class NoException(Exception):
 	pass
 	

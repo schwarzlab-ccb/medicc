@@ -26,7 +26,6 @@ from commons.tools import log
 import numpy
 from Bio import Phylo
 import Bio.SeqIO
-#import glob
 import cnvphylo.cnvtools
 import cnvphylo.trees
 import subprocess
