@@ -26,12 +26,15 @@ import cPickle as pickle
 
 import cnvphylo
 import cnvphylo.phasing
+from cnvphylo.phasing import PhasingError
 
+from commons.tools import log
+LOG = log.Log()
 
 def main():
     """ the main method """
-    usage = "USAGE: %prog <logr_baf_file> <ascat_segments> <output_dir>"    
-    
+    usage = "USAGE: %prog <logr_baf_file> <ascat_segments> <output_dir>"
+
     parser = OptionParser(usage)
 
     parser.add_option("-d", "--delimiter", action = "store", dest = "delim",
@@ -46,13 +49,13 @@ def main():
                         help="don't add virtual diploid")
     parser.add_option("-b", "--basename", action = "store", dest = "basename", type="str",
                         default = None, help = "Basename for the segment files, defaults to the name of the output dir")
-    parser.add_option("-q", "--sequencing", dest="sequencing", action = "store_true", default=False, 
+    parser.add_option("-q", "--sequencing", dest="sequencing", action = "store_true", default=False,
                           help="Will change the way SNPs are assigned to distributions by using their read depths.")
-    parser.add_option("-s", "--sigma-file", dest="sigmafile", type = "str", action = "store", default=None, 
+    parser.add_option("-s", "--sigma-file", dest="sigmafile", type = "str", action = "store", default=None,
                           help="Specifies a file of sigmas to use in assigning snps to distributions according to their read depths.")
-    parser.add_option("-g", "--germline-snps", dest="germline_snps", action = "store_true", default=False, 
+    parser.add_option("-g", "--germline-snps", dest="germline_snps", action = "store_true", default=False,
                           help="Whether to use column indicating potentially deleterious snps in logr_baf_file")
-    parser.add_option("-p", "--purity-file", dest="purity_file", type = "str", action = "store", default=None, 
+    parser.add_option("-p", "--purity-file", dest="purity_file", type = "str", action = "store", default=None,
                           help="Gives a file containing all the purities related to the samples. If given the purities will determine what is reference")
 
     (options, args) = parser.parse_args()
@@ -68,31 +71,31 @@ def main():
     #logging.info('Started')
     #raw_input("Started")
     #raw_input(options.sequencing)
-    
+
     logr_file = args[0]
 
     segment_file = args[1]
 
     output_dir = args[2]
 
-    
+
     if not os.path.exists(output_dir):
         os.mkdir(output_dir)
 
 
-    
+
     if options.basename is None:
         options.basename = os.path.basename(os.path.normpath(output_dir))
 
 
 
 
-    try:    
+    try:
         logging.info("Reading data...")
 
 
 
-        reader = cnvphylo.phasing.SNPDataReader(logr_file, segment_file,delimiter=options.delim, 
+        reader = cnvphylo.phasing.SNPDataReader(logr_file, segment_file,delimiter=options.delim,
                                                                         usingSequencingData=options.sequencing,
                                                                         depth_sigmas_file=options.sigmafile,
                                                                         germline_deleterious=options.germline_snps)
@@ -142,7 +145,7 @@ def main():
 
     ##Output segments...
     ##These will be going to the directories as follows:
-    ##Directory for 
+    ##Directory for
     ##Top level:snp_band_classification band_switching
     # snp_band_categories_dir = output_dir + "/" + "snp_band_categories"
     # if options.germline_snps:
@@ -156,6 +159,7 @@ def main():
     ##then: all_chrom_images, band_switch_chrom_images
     all_chrom_images_dir = band_switch_dir + "/" + "all_chrom_images"
     band_switch_chrom_images_dir = band_switch_dir + "/" + "msai_chrom_images"
+    plot_data_output_dir= band_switch_dir + "/" + "plot_data"
     if not os.path.exists(band_switch_dir):
         os.mkdir(band_switch_dir)
     if not os.path.exists(all_chrom_images_dir):
@@ -164,6 +168,8 @@ def main():
         os.mkdir(band_switch_chrom_images_dir)
     if not os.path.exists(fasta_output_dir):
         os.mkdir(fasta_output_dir)
+    if not os.path.exists(plot_data_output_dir):
+        os.mkdir(plot_data_output_dir)
 
     #patient = os.path.basename(output_dir)
     ##segments and swapped segments should go into the top level
@@ -174,11 +180,12 @@ def main():
     chroms_to_print = phasing_results.joint_segments.iloc[index_list][["chr"]]
     chroms_to_print = chroms_to_print["chr"].tolist()
 
-    #logging.info("Writing results...")   
+    #logging.info("Writing results...")
     writer = cnvphylo.phasing.BAFPhasingWriter(baf_data, phasing_results, germline_deleterious=options.germline_snps, baf_file=logr_file)
     writer.write_segments_FASTA(fasta_output_dir, options.basename, add_diploid=not options.no_diploid)
     writer.write_chr_ref_sample(band_switch_dir, options.basename + "_ref_segs.txt")
     writer.write_segments_csv(band_switch_dir, options.basename + "_pyclone_format_segments.txt")
+    writer.write_plot_data_csv(plot_data_output_dir)
     if options.germline_snps:
         writer.write_ubiq_loh_preserved_del_snps(snp_band_categories_dir, options.basename, phasing_results, options.delim)
 
@@ -195,8 +202,6 @@ def main():
                 # logging.info("Chromosome " + str(chr))
                 # plotter.figure_plot(chr, os.path.join(band_switch_chrom_images_dir, "phasing_chr_figure" + str(chr) + ".png"), dpi=1600)#options.dpi
 
-
-
     return 0
 
 
@@ -207,6 +212,4 @@ if __name__ == '__main__':
     else:
         logging.info("error!")
     sys.exit(retval)
-   
 
-                                                                                                                                               

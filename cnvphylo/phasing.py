@@ -31,7 +31,7 @@ NUMERICS = ['int16', 'int32', 'int64', 'float16', 'float32', 'float64']
 
 #These RMS are to be used in the generation of the distributions to which SNPs are assigned based on their respective read depths
 #These are calculated  by taking all the SNPs which are heterozygous in 2 to 40 patients from a TRACERx SNP panel based off 79 patients
-#Development of this is on hold for now and all depths are assigned the same sigma that was originally used. 
+#Development of this is on hold for now and all depths are assigned the same sigma that was originally used.
 DEFAULT_DEPTHS = [50,
 100,
 150,
@@ -160,8 +160,8 @@ LLR_TRACK = False
 
 
 
-SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments",  "probe_loc", "chrs", "orig_segments", "detrimental_gl_snps"])
-SeqSNPData = collections.namedtuple("SeqSNPData", ["logR","tot", "var", "BAF", "segments",  "probe_loc", "chrs", "orig_segments","depth_sigmas", "detrimental_gl_snps"])
+SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments",  "probe_loc", "chrs", "orig_segments", "detrimental_gl_snps", "sample_names"])
+SeqSNPData = collections.namedtuple("SeqSNPData", ["logR","tot", "var", "BAF", "segments",  "probe_loc", "chrs", "orig_segments","depth_sigmas", "detrimental_gl_snps", "sample_names"])
 BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals", "ubiq_loh_detrimental_snps"])
 class SNPDataReader(object):
     """Reads the data for the BAF Phasing algorithm"""
@@ -186,7 +186,7 @@ class SNPDataReader(object):
                 #logging.info("Using default depth sigmas for read depths")
             elif depth_sigmas_file is not None and not os.path.exists(depth_sigmas_file):
                 raise PhasingError("Depth sigmas file does not exist!")
- 
+
 
 
     #Pass the information of whether sequencing data
@@ -194,10 +194,10 @@ class SNPDataReader(object):
         """Reads the data"""
         print("Reading data")
         ## read BAF data
-    
+
         data = pd.read_csv(self.baf_file, delimiter=self.delimiter, index_col=0)
         data.rename(columns = dict(zip(data.columns[0:2], ["chr","position"])), inplace = True) ## rename just in case
-        data.sort(["chr","position"], inplace = True)
+        data.sort_values(by=["chr","position"], inplace = True)
 
         data.drop_duplicates(subset=["chr","position"], inplace = True) ## some probes appear twice
         if not data.dtypes[0] in NUMERICS:
@@ -211,15 +211,15 @@ class SNPDataReader(object):
         chrs = probe_locations["chr"].unique()
         nchr = len(chrs)
 
-        if self.germline_deleterious: 
-            print("germline_deleterious!")    
+        if self.germline_deleterious:
+            print("germline_deleterious!")
             detrimental_gl_snps = data[["Scaled_CADD_score"]]
             detrimental_gl_snps.is_copy = False
             data.drop(["Scaled_CADD_score"], axis=1, inplace = True)
         else:
             print("non germline_deleterious")
             detrimental_gl_snps = None
-        #Drop the germline snps column regardless of whether the germline deleterious snp flag was passed    
+        #Drop the germline snps column regardless of whether the germline deleterious snp flag was passed
         data.drop(["ref"], axis=1, inplace = True)
         data.drop(["alt"], axis=1, inplace = True)
 
@@ -235,7 +235,7 @@ class SNPDataReader(object):
             else:
                 nsamples = int(nsamples) #OJO why casting as an int?
 
-            logridx = np.arange(0, 4*nsamples, 4, dtype=int) #OJO may have too many, check 
+            logridx = np.arange(0, 4*nsamples, 4, dtype=int) #OJO may have too many, check
             totidx =  np.arange(1, 4*nsamples, 4, dtype=int)
             varidx = np.arange(2, 4*nsamples, 4, dtype=int)
             bafidx = np.arange(3, 4*nsamples, 4, dtype=int)
@@ -255,6 +255,7 @@ class SNPDataReader(object):
             last_last_tuple = (float("inf"), last_tuple[1])
             depth_sigmas.append(last_tuple)
             depth_sigmas.append(last_last_tuple)
+            sample_names = map(str, range(nsamples))
 
 
         else:
@@ -266,14 +267,15 @@ class SNPDataReader(object):
                 raise PhasingError("Wrong number of columns in BAF file")
             else:
                 nsamples = int(nsamples)
-            
+
             ## separate BAF and logR data
             logridx = np.arange(0, 2*nsamples, 2, dtype=int)
             bafidx = np.arange(1, 2*nsamples, 2, dtype=int)
 
             logR_data = data.iloc[:, logridx].values
             BAF_data = data.iloc[:, bafidx].values
-
+            uniq_cols = data.iloc[:, logridx].columns.values
+            sample_names = [col.replace('_LogR', '') for col in uniq_cols]
 
 
         ## annotate CN probes
@@ -325,9 +327,9 @@ class SNPDataReader(object):
             print("Finished reading in seg data")
 
         if self.usingSequencingData:
-            return SeqSNPData(logR_data, tot_data, var_data, BAF_data, segments, probe_locations, chrs, orig_segments, depth_sigmas, detrimental_gl_snps)
-        else:     
-            return SNPData(logR_data, BAF_data, segments, probe_locations, chrs, orig_segments)
+            return SeqSNPData(logR_data, tot_data, var_data, BAF_data, segments, probe_locations, chrs, orig_segments, depth_sigmas, detrimental_gl_snps, sample_names)
+        else:
+            return SNPData(logR_data, BAF_data, segments, probe_locations, chrs, orig_segments, detrimental_gl_snps, sample_names)
 
 
 class BAFPhasing(object):
@@ -344,8 +346,8 @@ class BAFPhasing(object):
         self.delimiter = delimiter
 
     def phase(self):
-        print("phasing data")
         """public phasing method"""
+        print("phasing data")
         ## annotate data
         joint_segments, joint_major, joint_minor = self.__join_segments()
         result = self.__phase(joint_segments, joint_major, joint_minor)
@@ -383,10 +385,12 @@ class BAFPhasing(object):
         segments["endidx"] = seg_end
 
         ## joint segments
-        joint_segments = segments[["chr","startpos","endpos","startidx", "endidx"]].drop_duplicates(subset=["chr","startpos"]).sort(["chr","startpos"])
+        joint_segments = segments[["chr","startpos","endpos","startidx", "endidx"]].drop_duplicates(subset=["chr","startpos"]).sort_values(by=["chr","startpos"])
         #print(joint_segments)
-        
-        last_probe_idx = self.data.probe_loc.ix[self.data.probe_loc["chr"]==self.data.chrs[-1],"idx"].max()
+
+        # Force chr to int. Ugly hack. chr should be a string.
+        last_chr_idx = self.data.probe_loc["chr"]==int(self.data.chrs[-1])
+        last_probe_idx = self.data.probe_loc.loc[last_chr_idx,"idx"].max()
 
         ## find end indices and positions
         def __find_end_indices_and_positions():
@@ -409,8 +413,8 @@ class BAFPhasing(object):
         #also don't change a variable without renaming it, see joint_segments
 
         ## find positions again
-        #Finding these a second time caused a bug and has been commented out 20170626 
-        # __find_end_indices_and_positions() 
+        #Finding these a second time caused a bug and has been commented out 20170626
+        # __find_end_indices_and_positions()
 
         ## build cn states for joint segments
         joint_major = np.zeros((njoint_segments, nsamples), dtype=int)
@@ -431,7 +435,7 @@ class BAFPhasing(object):
                 joint_major[seg, samp] = int(np.round(intersect_avg_major))
                 joint_minor[seg, samp] = int(np.round(intersect_avg_minor))
 
-        
+
         return (joint_segments, joint_major, joint_minor)
 
 
@@ -501,12 +505,11 @@ class BAFPhasing(object):
         ai_ref_by_chrom = optimum_ai_reg_lists.values
         ai_ref_by_chrom_nd_flattened = ai_ref_by_chrom.flatten()
         ai_ref_by_chrom_list = ai_ref_by_chrom.tolist()
-        ai_ref_by_chrom_list_flat = [y for x in ai_ref_by_chrom_list for y in x]
-        ai_ref_by_chrom_list_flat_nd_array = np.array(ai_ref_by_chrom_list_flat, dtype=np.int64)
+        ai_ref_by_chrom_list_flat_nd_array = np.array(ai_ref_by_chrom_list, dtype=np.int64)
         ref_segments['top_ai_size_regs'] = ai_ref_by_chrom_list_flat_nd_array
 
 
-   
+
 
         #Should never fail as the last tuple limit is inf...
         #Required to accept second argument of axis but this isn't used by the function
@@ -517,7 +520,7 @@ class BAFPhasing(object):
                     return depth_tuple[1]
         vecfunc_read_depth_to_sigma = np.vectorize(read_depth_to_sigma)
 
-        ###Here we would just reorder the samples by 
+        ###Here we would just reorder the samples by
         ###e.g. instead of 0,1,2 we would get 1,2,0 thus the reference will be set in order of purity.
         #####
 
@@ -550,15 +553,21 @@ class BAFPhasing(object):
         TARGET=3299
         for samp in sample_list:
             BAF_TOTAL=0
+            balanced = (joint_major[:,samp] == joint_minor[:,samp]) ## informative
             #raw_input(samp)
             ## internal segment annotations (one per segment):
             loh = (joint_minor[:,samp]==0) ## LOH
-            baftheo = joint_major[:,samp] /  joint_total[:,samp] ## theoretical BAF
+            balanced[loh] = False ## for the 0-0 case
+
+            # avoid divide by zero
+            baftheo = np.zeros(loh.size)
+            joint_zero = joint_total[:,samp] == 0
+            baftheo[~joint_zero] = joint_major[~joint_zero,samp] /  joint_total[~joint_zero,samp] ## theoretical BAF
+            balanced[joint_zero] = False
+
             #baftheo[loh] = np.NaN
-            balanced = (joint_major[:,samp] == joint_minor[:,samp]) ## informative
             #raw_input(joint_major[:,samp])
             #raw_input(joint_minor[:,samp])
-            balanced[loh] = False ## for the 0-0 case
             for seg in range(nsegments):
 
                 ## compute BAF log likelihood
@@ -621,11 +630,11 @@ class BAFPhasing(object):
                 #   File "/share/apps/genomics/tracerx-pipeline/lung/lib/python2.7/site-packages/numpy/lib/nanfunctions.py", line 444, in nanargmax
                 #     raise ValueError("All-NaN slice encountered")
                 # ValueError: All-NaN slice encountered
-                
+
 
                 #print(maxstates)
                 bafmax[seg_start:(seg_end+1), samp] = maxstates
-                
+
 
                 # if possible use as reference
                 # TBKW change which samples are reference based on the separation of their BAF bands, e.g. rough measure such as their variance...
@@ -650,7 +659,7 @@ class BAFPhasing(object):
                 if ~balanced[seg] & (reference[seg]==-1):
                     #reference[seg] = samp
                     #So here we want to select the top most region from the relevant list that is
-                    #imbalanced in this region... 
+                    #imbalanced in this region...
                     #reference[seg] = ai_ref_by_chrom[seg]
                     reference[seg] = ai_ref_by_chrom_list_flat_nd_array[seg]
 
@@ -753,7 +762,7 @@ class BAFPhasing(object):
 
         return BAFPhasingResult(bafmax, llratio, joint_segments, joint_major, joint_minor, reference, pvals, ubiq_loh_detrimental_snps)
 
-        
+
     def __consensus_phase(self, joint_segments, joint_major, joint_minor, output_dir):
         """annotates the data with theoretical BAF frequencies and likelihoods"""
         nprobes, nsamples = self.data.BAF.shape
@@ -788,7 +797,7 @@ class BAFPhasing(object):
 
         cnprobes = probe_loc["cnprobe"].values
         snpindices = np.flatnonzero(~probe_loc["cnprobe"].values)
-        
+
         can_phase = np.zeros(nsegments, dtype=int)
         all_genome_zvals = np.zeros(shape=nprobes, dtype=int)
         for samp in range(nsamples):
@@ -859,7 +868,7 @@ class BAFPhasing(object):
                     for x in range(0, nsamples):
                         sample_baf = seg_bafs[sample_seg_snpindices, [x] * len(sample_seg_snpindices)]
                         prob_upper[sample_seg_snpindices, [x] * len(sample_seg_snpindices)] = self.__truncnormlogpdf(sample_baf, (BOUNDARY + seg_epsilons[x]), s=np.sqrt(0.0053), a=0, b=1)
-                        prob_upper_sum[sample_seg_snpindices] = prob_upper_sum[sample_seg_snpindices] + self.__truncnormlogpdf(sample_baf, (BOUNDARY + seg_epsilons[x]), s=np.sqrt(0.0053), a=0, b=1) 
+                        prob_upper_sum[sample_seg_snpindices] = prob_upper_sum[sample_seg_snpindices] + self.__truncnormlogpdf(sample_baf, (BOUNDARY + seg_epsilons[x]), s=np.sqrt(0.0053), a=0, b=1)
                         prob_lower[sample_seg_snpindices, [x] * len(sample_seg_snpindices)] = self.__truncnormlogpdf(sample_baf, (BOUNDARY - seg_epsilons[x]), s=np.sqrt(0.0053), a=0, b=1)
                         prob_lower_sum[sample_seg_snpindices] = prob_lower_sum[sample_seg_snpindices] + self.__truncnormlogpdf(sample_baf, (BOUNDARY - seg_epsilons[x]), s=np.sqrt(0.0053), a=0, b=1)
 
@@ -867,7 +876,7 @@ class BAFPhasing(object):
                     #Reassign zs based on this
                     #Whichever is greater
                     old_vals = zvals
-       
+
                     zvals[np.where(prob_lower_sum > prob_upper_sum)] = -1
                     zvals[np.where(prob_lower_sum < prob_upper_sum)] = 1
 
@@ -947,7 +956,7 @@ class BAFPhasingPlot(object):
     col_lowess = CSCHEME_PAIRED[5,:]
     col_logrmean = CSCHEME_SET1[3,:]
     col_logr = CSCHEME_PAIRED[4,:]
-    
+
     marker_size = 1.5
     marker_char = 'o'
     font_size = 14
@@ -995,7 +1004,7 @@ class BAFPhasingPlot(object):
             gs[samp] = gridspec.GridSpec(3, 1)
             gs[samp].update(left=.1, right=.99, top=top, bottom=top-height, wspace=0, hspace=0.05)
             top = top-height-margin
-            
+
             ## FIRST track: logR
             ax1 = P.subplot(gs[samp][0, 0])
             ax1.yaxis.set_ticks([-3, 0, 3])
@@ -1004,7 +1013,7 @@ class BAFPhasingPlot(object):
 
             ###Plot the logr points...
             #Was the logR plot color:self.col_logr, currently:
-            P.plot(pos, self.data.logR[idx,samp], self.marker_char, markersize=self.marker_size, 
+            P.plot(pos, self.data.logR[idx,samp], self.marker_char, markersize=self.marker_size,
                    markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
             P.ylabel("logR")
 
@@ -1045,7 +1054,7 @@ class BAFPhasingPlot(object):
 
                 # if self.germline_deleterious:
                 #     detrimental_dat = self.data.detrimental_gl_snps[seg_from:(seg_to+1)]
-            
+
                 ref = self.results.reference[segidx[seg]]
 
                 loh = (self.results.joint_minor[segidx[seg], ref] == 0).repeat(seglen[seg])
@@ -1074,17 +1083,17 @@ class BAFPhasingPlot(object):
                 #print(self.col_neg)
                 #print(self.col_grey)
                 #print(self.col_logr)
-                
+
 
                 P.plot(segpos[positive], bafdat[positive], self.marker_char, markersize=self.marker_size,
                        markerfacecolor=self.col_pos, markeredgecolor=self.col_pos)#modify here and change from col_pos
-                P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=self.marker_size, 
+                P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=self.marker_size,
                        markerfacecolor=self.col_neg, markeredgecolor=self.col_neg)#Was neg here
-                P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=self.marker_size, 
+                P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=self.marker_size,
                        markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
                 #if self.germline_deleterious:
                     #Plot the potentially deleterious SNPs
-                    #P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5, 
+                    #P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5,
                         #markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)
 
                 # mark the reference
@@ -1097,8 +1106,7 @@ class BAFPhasingPlot(object):
                 P.text(segcenter[seg], .30, str(self.results.joint_minor[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
             ###So here we can put in sample name:
 
-            #P.ylabel("BAF")
-            P.ylabel(samp)
+            P.ylabel(self.data.sample_names[samp])
             P.ylim([0,1])
             ####Draw baf boundaries
             #self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax2)
@@ -1126,10 +1134,10 @@ class BAFPhasingPlot(object):
             llr = np.nan_to_num(llr)
 
             positive = llr>0
-            P.plot(pos[positive], llr[positive], self.marker_char, markersize=self.marker_size, 
+            P.plot(pos[positive], llr[positive], self.marker_char, markersize=self.marker_size,
                    markerfacecolor=self.col_llr_pos, markeredgecolor=self.col_llr_pos)
 
-            P.plot(pos[~positive], llr[~positive], self.marker_char, markersize=self.marker_size, 
+            P.plot(pos[~positive], llr[~positive], self.marker_char, markersize=self.marker_size,
                    markerfacecolor=self.col_llr_neg, markeredgecolor=self.col_llr_neg)
             if samp==(nsamples-1):
                 P.xlabel('genome position')
@@ -1165,7 +1173,7 @@ class BAFPhasingPlot(object):
         ###Modifying point size:
         pointsize = 3
         _, nsamples = self.data.BAF.shape
-        ntracks = 2 
+        ntracks = 2
         nplots = nsamples * ntracks
         chrloc = self.data.probe_loc.ix[self.data.probe_loc["chr"]==chr,:]
         pos = chrloc["position"].values
@@ -1189,14 +1197,14 @@ class BAFPhasingPlot(object):
             gs[samp] = gridspec.GridSpec(2, 1)
             gs[samp].update(left=.1, right=.99, top=top, bottom=top-height, wspace=0, hspace=0.0)#hspace=0.05
             top = top-height-margin
-            
+
             ## FIRST track: logR
             if samp==0:
                 orig_ax = P.subplot(gs[samp][0, 0])
                 orig_ax.yaxis.set_ticks([-1, 0, 1])
                 orig_ax.yaxis.set_label_coords(-0.06, orig_ax.yaxis.label.get_position()[1])
                 self.__suppress_tick_marks(orig_ax.xaxis)
-            else:   
+            else:
                 ax1 = P.subplot(gs[samp][0, 0], sharey=orig_ax)
                 ax1.yaxis.set_ticks([-1, 0, 1])
                 ax1.yaxis.set_label_coords(-0.06, ax1.yaxis.label.get_position()[1])
@@ -1244,7 +1252,7 @@ class BAFPhasingPlot(object):
 
                 if self.germline_deleterious:
                     detrimental_dat = self.data.detrimental_gl_snps[seg_from:(seg_to+1)]
-            
+
                 ref = self.results.reference[segidx[seg]]
 
                 loh = (self.results.joint_minor[segidx[seg], ref] == 0).repeat(seglen[seg])
@@ -1270,17 +1278,17 @@ class BAFPhasingPlot(object):
 
 
 
-                # P.plot(segpos[positive], bafdat[positive], self.marker_char, markersize=pointsize,#self.marker_size, 
+                # P.plot(segpos[positive], bafdat[positive], self.marker_char, markersize=pointsize,#self.marker_size,
                 #        markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)#modify here and change from col_pos
-                # P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=pointsize,#self.marker_size, 
+                # P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=pointsize,#self.marker_size,
                 #        markerfacecolor=self.col_neg, markeredgecolor=self.col_neg)
-                P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=pointsize,#self.marker_size, 
+                P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=pointsize,#self.marker_size,
                        markerfacecolor=[ 0.12156863 , 0.47058824 , 0.70588235], markeredgecolor=[ 0.12156863 , 0.47058824 , 0.70588235])
-                P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=pointsize,#,self.marker_size, 
+                P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=pointsize,#,self.marker_size,
                        markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
                 #if self.germline_deleterious:
                     #Plot the potentially deleterious SNPs
-                    #P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5, 
+                    #P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5,
                         #markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)
 
                 ## mark the reference
@@ -1297,8 +1305,7 @@ class BAFPhasingPlot(object):
                 #P.text(segcenter[seg], .30, str(self.results.joint_minor[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
             ####So here we can put in sample name:
 
-            #P.ylabel("BAF")
-            P.ylabel(samp)
+            P.ylabel(self.data.sample_names[samp])
             P.ylim([0,1])
             ####Draw baf boundaries
             #self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax2)
@@ -1326,10 +1333,10 @@ class BAFPhasingPlot(object):
             # llr = np.nan_to_num(llr)
 
             # positive = llr>0
-            # P.plot(pos[positive], llr[positive], self.marker_char, markersize=self.marker_size, 
+            # P.plot(pos[positive], llr[positive], self.marker_char, markersize=self.marker_size,
             #        markerfacecolor=self.col_llr_pos, markeredgecolor=self.col_llr_pos)
 
-            # P.plot(pos[~positive], llr[~positive], self.marker_char, markersize=self.marker_size, 
+            # P.plot(pos[~positive], llr[~positive], self.marker_char, markersize=self.marker_size,
             #        markerfacecolor=self.col_llr_neg, markeredgecolor=self.col_llr_neg)
             # if samp==(nsamples-1):
             #     P.xlabel('genome position')
@@ -1377,7 +1384,7 @@ class BAFPhasingPlot(object):
 
 
 class BAFPhasingWriter(object):
-    def __init__(self, data, results, maxcn=10, germline_deleterious = False, baf_file = None):
+    def __init__(self, data, results, maxcn=9, germline_deleterious = False, baf_file = None):
         self.data = data
         self.results = results
         self.maxcn = maxcn
@@ -1398,11 +1405,11 @@ class BAFPhasingWriter(object):
         #with open(os.path.join(outdir, basename + "_ubiq_LOH_preserved_del_SNPs.txt"), "w") as fd:
         #self.results.reference.savetxt(os.path.join(outdir + "/band_switching/", filename), sep=delim, index=True)
         np.savetxt(fname=os.path.join(outdir, filename),X=self.results.reference)
-    
+
     def write_segments_FASTA(self, outdir, basename, add_diploid=True):
         """writes the joint segments for use with MEDICC.
         Creates FASTA files as well as the descriptor file."""
-        
+
         with open(os.path.join(outdir, basename + "_desc.txt"), "w") as fd:
             for chr in self.data.chrs:
                 fn_allele_A = basename + "_chr" + str(chr) + "_A.fasta"
@@ -1412,27 +1419,45 @@ class BAFPhasingWriter(object):
                 self.__write_segments(os.path.join(outdir, fn_allele_B), self.results.joint_minor[segidx,:], add_diploid)
                 fd.write(" ".join(["chr_" + str(chr), fn_allele_A, fn_allele_B]))
                 fd.write("\n")
-                    
-        
+
+
 
     def __write_segments(self, fn, data, add_diploid):
         with open(fn, "w") as fd:
             nsegments, nsamples = data.shape
             if add_diploid:
-                fd.write("diploid\n")
+                fd.write(">diploid\n")
                 fd.write("1" * nsegments + "\n")
 
             for samp in range(nsamples):
                 cns = np.fmin(self.maxcn, data[:, samp])
                 textcns = "".join(cns.astype(str))
-                fd.write("sample_" + str(samp+1) + "\n")
+                #fd.write(">sample_" + str(samp+1) + "\n")
+                fd.write(">" + self.data.sample_names[samp] + "\n")
                 fd.write(textcns + "\n")
+
+
+    def write_plot_data_csv(self, outdir, delim="\t"):
+        """Output all of the data necessary to produce a plot similar to the
+        one made by this script's BAFPhasingPlot::plot() method
+        """
+        pd.DataFrame(self.data.sample_names).to_csv(os.path.join(outdir, "sample-names.csv"), sep=delim, index=False)
+        pd.DataFrame(self.data.BAF).to_csv(os.path.join(outdir, "baf.csv"), sep=delim, index=False)
+        pd.DataFrame(self.data.logR).to_csv(os.path.join(outdir, "logr.csv"), sep=delim, index=False)
+
+        pd.DataFrame(self.results.llratio).to_csv(os.path.join(outdir, "plot-llratio.csv"), sep=delim, index=False)
+        pd.DataFrame(self.results.pvals).to_csv(os.path.join(outdir, "pvals.csv"), sep=delim, index=False)
+        pd.DataFrame(self.results.bafstate).to_csv(os.path.join(outdir, "bafstate.csv"), sep=delim, index=False)
+        pd.DataFrame(self.results.reference).to_csv(os.path.join(outdir, "reference.csv"), sep=delim, index=False)
+        pd.DataFrame(self.results.joint_minor).to_csv(os.path.join(outdir, "joint-minor.csv"), sep=delim, index=False)
+        pd.DataFrame(self.results.joint_major).to_csv(os.path.join(outdir, "joint-major.csv"), sep=delim, index=False)
+        pd.DataFrame(self.results.joint_segments).to_csv(os.path.join(outdir, "joint-segments.csv"), sep=delim, index=False)
 
 
     def write_segments_csv(self, outdir, filename, delim="\t"):
         S = self.results.joint_segments
-        
-        
+
+
         pvalues = self.results.pvals
         _, nsegments = self.results.joint_major.shape
         if self.baf_file == None:
@@ -1447,6 +1472,7 @@ class BAFPhasingWriter(object):
             colnames_A = [col + "_A" for col in uniq_cols]
             colnames_B = [col + "_B" for col in uniq_cols]
             AB = self.results.joint_segments
+            #import pdb; pdb.set_trace()
             A = pd.DataFrame(self.results.joint_major, columns=colnames_A, index=S.index)
             B = pd.DataFrame(self.results.joint_minor, columns=colnames_B, index=S.index)
             #raw_input(B)

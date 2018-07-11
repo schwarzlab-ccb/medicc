@@ -1,4 +1,4 @@
-#!env python
+#!/usr/bin/env python2
 
 '''
 Created on 16 Apr 2011
@@ -19,7 +19,7 @@ Empty lines are ignore at the beginning and end of the file only.
 
 import sys
 import os
-sys.path.append(sys.path[0] + os.sep + "lib" + os.sep + "fstframework")
+#sys.path.append(sys.path[0] + os.sep + "lib" + os.sep + "fstframework")
 
 from optparse import OptionParser
 from commons.tools import log
@@ -29,7 +29,7 @@ import Bio.SeqIO
 import cnvphylo.cnvtools
 import cnvphylo.trees
 import subprocess
-from subprocess import Popen 
+from subprocess import Popen
 import shlex
 from cnvphylo.dualtree import *
 
@@ -38,19 +38,19 @@ LOG = log.Log()
 def main():
     """ the main method """
 
-    usage = "USAGE: %prog <description_file> <output_dir>"    
+    usage = "USAGE: %prog <description_file> <output_dir>"
     parser = DualTreeFactory.create_option_parser(usage)
 
     (options, args) = parser.parse_args()
-    
+
     if len(args) != 2:
         parser.error("incorrect number of arguments")
-    
+
     LOG.is_logging = options.verbose
-    
+
     desc_file = args[0]
     output_dir = args[1]
-    
+
     if not os.path.exists(desc_file):
         LOG.writeln("Description file does not exist!")
         sys.exit(1)
@@ -61,12 +61,12 @@ def main():
 
     if not os.path.exists(output_dir):
         os.mkdir(output_dir)
-    
-    
+
+
     with open(desc_file, "r") as fd_desc:
         path = os.path.abspath(os.path.dirname(desc_file))
         lines = fd_desc.read().strip().splitlines()
-        
+
         cnvdata = list()
         for line in lines:
             label, major_cn, minor_cn = line.split()
@@ -80,12 +80,12 @@ def main():
     app = MEDICCApp(cnvdata, output_dir, options)
     app.run()
 
-    
+
 
 
 if __name__ == '__main__':
     retval = main()
     LOG.writeln("finished!")
     sys.exit(retval)
-   
+
 
