@@ -288,6 +288,9 @@ class SNPDataReader(object):
             print("No SNP probes found!")
             raise PhasingError("No SNP probes found!")
         print("Finished reading in SNP data")
+	print("Summary:")
+	print("Copy-number probes = %d" % cnprobes.sum())
+	print("SNP probes = %d" % (len(cnprobes) - cnprobes.sum()))
 
         ## read segments
         segments = None
@@ -430,10 +433,14 @@ class BAFPhasing(object):
                 intersect_length = intersect_to - intersect_from
                 #Error condition, should always be greater than zero..
                 intersect_length[intersect_length<0] = 0
-                intersect_avg_major = np.sum(S["nmajor"] * intersect_length) / intersect_length.sum()
-                intersect_avg_minor = np.sum(S["nminor"] * intersect_length) / intersect_length.sum()
-                joint_major[seg, samp] = int(np.round(intersect_avg_major))
-                joint_minor[seg, samp] = int(np.round(intersect_avg_minor))
+                if (intersect_length.sum() > 0):
+                    intersect_avg_major = np.sum(S["nmajor"] * intersect_length) / intersect_length.sum()
+                    intersect_avg_minor = np.sum(S["nminor"] * intersect_length) / intersect_length.sum()
+                    joint_major[seg, samp] = int(np.round(intersect_avg_major))
+                    joint_minor[seg, samp] = int(np.round(intersect_avg_minor))
+                else:
+                    #print("No overlapping segments (%d:%d)" % (segfrom, segto))
+                    print(joint_segments.ix[seg,:])
 
 
         return (joint_segments, joint_major, joint_minor)
@@ -974,10 +981,12 @@ class BAFPhasingPlot(object):
         if nsamples <= 4:
             P.rcParams['figure.figsize'] = (16.0, 10.0)
         else:
-            P.rcParams['figure.figsize'] = (16.0, 10.0*(nsamples/4))
+            P.rcParams['figure.figsize'] = (16.0, 2 + (4 * nsamples))
 
-        #So if there are more than samples we need to resize figure so that it can be visualised
+        # Remove x-axis margins, so that the data goes right to the axes
+        P.rcParams['axes.xmargin'] = 0
 
+        # If there are more than samples we need to resize figure so that it can be visualised
 
 
         ntracks = 3
@@ -994,11 +1003,13 @@ class BAFPhasingPlot(object):
         segcenter = ((self.results.joint_segments.ix[segidx, "endpos"] + \
             self.results.joint_segments.ix[segidx, "startpos"]) / 2).values
 
-        margin = 0.05#0.05
+        margin = 0.03
         height = (1.0 - (nsamples+1)*margin) / nsamples
+        print("height: %f" % height)
         gs = [None] * nsamples
-        top=1.0
+        top = 0.99
         detrimental_positive_snp_idxs = []
+
         for samp in range(nsamples):
 
             gs[samp] = gridspec.GridSpec(3, 1)
@@ -1097,16 +1108,17 @@ class BAFPhasingPlot(object):
                         #markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)
 
                 # mark the reference
+                #ypos = ax1.get_ylim()[1]
                 if samp == ref:
-                    ypos = ax1.get_ylim()[1]
-                    ax1.plot([segpos[0], segpos[-1]], [ypos, ypos], 'r-', linewidth=5)
+                    #ax1.plot([segpos[0], segpos[-1]], [ypos, ypos], 'r-', linewidth=5)
+                    ax1.plot([segpos[0], segpos[-1]], [3.5, 3.5], 'r-', linewidth=3)
 
                 # draw major/minor CN
                 P.text(segcenter[seg], .70, str(self.results.joint_major[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
                 P.text(segcenter[seg], .30, str(self.results.joint_minor[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
             ###So here we can put in sample name:
 
-            P.ylabel(self.data.sample_names[samp])
+            P.ylabel(self.data.sample_names[samp], verticalalignment='bottom', x=-0.08)
             P.ylim([0,1])
             ####Draw baf boundaries
             #self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax2)
@@ -1165,203 +1177,204 @@ class BAFPhasingPlot(object):
             P.show()
 
 
-    def figure_plot(self, chr, filename, **kwargs):
-        """takes phasing results and plots them for the given chromosome(s)"""
-        P.rcParams['figure.figsize'] = (16.0, 10.0)
-
-
-        ###Modifying point size:
-        pointsize = 3
-        _, nsamples = self.data.BAF.shape
-        ntracks = 2
-        nplots = nsamples * ntracks
-        chrloc = self.data.probe_loc.ix[self.data.probe_loc["chr"]==chr,:]
-        pos = chrloc["position"].values
-        idx = chrloc["idx"].values
-
-        segidx = np.flatnonzero(self.results.joint_segments["chr"]==chr)
-
-        nsegments = len(segidx)
-        seglen = (self.results.joint_segments.ix[segidx, "endidx"] - \
-            self.results.joint_segments.ix[segidx, "startidx"] + 1).values
-        segcenter = ((self.results.joint_segments.ix[segidx, "endpos"] + \
-            self.results.joint_segments.ix[segidx, "startpos"]) / 2).values
-
-        margin = 0#0.05
-        height = (1.0 - (nsamples+1)*margin) / nsamples
-        gs = [None] * nsamples
-        top=1.0
-        detrimental_positive_snp_idxs = []
-        for samp in range(nsamples):
-
-            gs[samp] = gridspec.GridSpec(2, 1)
-            gs[samp].update(left=.1, right=.99, top=top, bottom=top-height, wspace=0, hspace=0.0)#hspace=0.05
-            top = top-height-margin
-
-            ## FIRST track: logR
-            if samp==0:
-                orig_ax = P.subplot(gs[samp][0, 0])
-                orig_ax.yaxis.set_ticks([-1, 0, 1])
-                orig_ax.yaxis.set_label_coords(-0.06, orig_ax.yaxis.label.get_position()[1])
-                self.__suppress_tick_marks(orig_ax.xaxis)
-            else:
-                ax1 = P.subplot(gs[samp][0, 0], sharey=orig_ax)
-                ax1.yaxis.set_ticks([-1, 0, 1])
-                ax1.yaxis.set_label_coords(-0.06, ax1.yaxis.label.get_position()[1])
-                self.__suppress_tick_marks(ax1.xaxis)
-
-            ###Plot the logr points...
-            P.plot(pos, self.data.logR[idx,samp], self.marker_char, markersize=pointsize, #self.marker_size
-                   markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
-            #P.ylabel("logR")
-
-            #Draw logr boundaries
-            # self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax1)
-
-
-            total_cn = self.results.joint_major[segidx,samp] + self.results.joint_minor[segidx,samp]
-
-            total_cn_txt = total_cn.astype(str)
-
-            # CN text
-            # for seg in range(nsegments):
-
-                # seg_from_pos = self.results.joint_segments.ix[segidx[seg], "startpos"]
-                # seg_to_pos = self.results.joint_segments.ix[segidx[seg], "endpos"]
-                # seg_from = self.results.joint_segments.ix[segidx[seg], "startidx"]
-                # seg_to = self.results.joint_segments.ix[segidx[seg], "endidx"]
-                # segmean = self.data.logR[seg_from:(seg_to+1), samp].mean()
-
-                # #Plot of the line  indicating the logr
-                # P.plot([seg_from_pos, seg_to_pos], [segmean, segmean] , '-', color=self.col_lowess)
-                # P.text(segcenter[seg], ax1.get_ylim()[1]*0.6, total_cn_txt[seg], horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
-
-            # lowess
-
-            ## SECOND track: BAF
-            ax2 = P.subplot(gs[samp][1, 0])
-            ax2.yaxis.set_ticks([.0, .33, .66, 1])
-            ax2.yaxis.set_label_coords(-0.06, ax2.yaxis.label.get_position()[1])
-            self.__suppress_tick_marks(ax2.xaxis)
-
-            for seg in range(nsegments):
-
-                seg_from = self.results.joint_segments.ix[segidx[seg], "startidx"]
-                seg_to = self.results.joint_segments.ix[segidx[seg], "endidx"]
-                bafdat = self.data.BAF[seg_from:(seg_to+1),samp]
-
-                if self.germline_deleterious:
-                    detrimental_dat = self.data.detrimental_gl_snps[seg_from:(seg_to+1)]
-
-                ref = self.results.reference[segidx[seg]]
-
-                loh = (self.results.joint_minor[segidx[seg], ref] == 0).repeat(seglen[seg])
-
-                positive = (self.results.bafstate[seg_from:(seg_to+1), ref] == 3) | ((self.results.bafstate[seg_from:(seg_to+1), ref]==4) & loh)
-
-                negative = (self.results.bafstate[seg_from:(seg_to+1), ref] == 1) | ((self.results.bafstate[seg_from:(seg_to+1), ref]==0) & loh)
-
-                if self.germline_deleterious:
-                    #Here determine if any of the snps in the segment are thought to be detrimental
-                    detrimental = (detrimental_dat > 0)
-                    detrimental = detrimental.values.flatten()
-                segpos = pos[(idx>=seg_from) & (idx<=seg_to)]
-
-
-                bafdat =  bafdat[range(segpos.shape[0])]
-
-                positive = positive[range(segpos.shape[0])]
-
-                negative = negative[range(segpos.shape[0])]
-
-                detrimental = detrimental[range(segpos.shape[0])]
-
-
-
-                # P.plot(segpos[positive], bafdat[positive], self.marker_char, markersize=pointsize,#self.marker_size,
-                #        markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)#modify here and change from col_pos
-                # P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=pointsize,#self.marker_size,
-                #        markerfacecolor=self.col_neg, markeredgecolor=self.col_neg)
-                P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=pointsize,#self.marker_size,
-                       markerfacecolor=[ 0.12156863 , 0.47058824 , 0.70588235], markeredgecolor=[ 0.12156863 , 0.47058824 , 0.70588235])
-                P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=pointsize,#,self.marker_size,
-                       markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
-                #if self.germline_deleterious:
-                    #Plot the potentially deleterious SNPs
-                    #P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5,
-                        #markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)
-
-                ## mark the reference
-                # if samp == ref:
-                #     if samp == 0:
-                #         ypos = orig_ax.get_ylim()[1]
-                #         orig_ax.plot([segpos[0], segpos[-1]], [ypos, ypos], 'r-', linewidth=5)
-                #     else:
-                #         ypos = ax1.get_ylim()[1]
-                #         ax1.plot([segpos[0], segpos[-1]], [ypos, ypos], 'r-', linewidth=5)
-
-                ## draw major/minor CN
-                #P.text(segcenter[seg], .70, str(self.results.joint_major[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
-                #P.text(segcenter[seg], .30, str(self.results.joint_minor[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
-            ####So here we can put in sample name:
-
-            P.ylabel(self.data.sample_names[samp])
-            P.ylim([0,1])
-            ####Draw baf boundaries
-            #self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax2)
-
-            ####So here we want to draw the boundaries
-            current_chrom = self.results.joint_segments.ix[segidx[0], "chr"]
-
-            orig_segments_starts = self.data.orig_segments.loc[self.data.orig_segments["chr"] == current_chrom]
-
-            orig_segments_starts = orig_segments_starts.loc[orig_segments_starts["sample"] == samp]
-
-            orig_segments_starts = orig_segments_starts["startpos"]
-
-            #self.__draw_segment_boundaries(orig_segments_starts, ax2)
-            #self.__draw_orig_segment_boundaries(orig_segments_starts, ax2)
-
-
-            # ## THIRD track: llratio
-            # ax3 = P.subplot(gs[samp][2, 0])
-            # ax3.yaxis.set_ticks([-50, 0, 50])
-            # ax3.yaxis.set_label_coords(-0.06, ax3.yaxis.label.get_position()[1])
-
-            # llr  = self.results.llratio[idx,samp]
-            # ###Need some plotting for all values of llr otherwise scale is set incorrectly...
-            # llr = np.nan_to_num(llr)
-
-            # positive = llr>0
-            # P.plot(pos[positive], llr[positive], self.marker_char, markersize=self.marker_size,
-            #        markerfacecolor=self.col_llr_pos, markeredgecolor=self.col_llr_pos)
-
-            # P.plot(pos[~positive], llr[~positive], self.marker_char, markersize=self.marker_size,
-            #        markerfacecolor=self.col_llr_neg, markeredgecolor=self.col_llr_neg)
-            # if samp==(nsamples-1):
-            #     P.xlabel('genome position')
-            # P.ylabel('llratio')
-            # P.ylim([-100,100])
-            # self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax3)
-            # ax3.axhline(0.1, 0, 1, color = self.col_llr_pos)
-            # pvalues = self.results.pvals[segidx,samp]
-            # pvalues_txt = pvalues.astype(str)
-
-            # pvalues_txt[pvalues>=0] = '****'
-            # pvalues_txt[pvalues>=0.0001] = '***'
-            # pvalues_txt[pvalues>=0.001] = '**'
-            # pvalues_txt[pvalues>=0.01] = '*'
-            # pvalues_txt[pvalues>0.05] = ''
-
-            # #Draw stars
-            # for i,txt in enumerate(pvalues_txt):
-            #     P.text(segcenter[i], -40, txt, horizontalalignment='center', fontsize=self.font_size, color=self.col_pvaltext, fontweight='bold')
-
-
-        if filename is not None:
-            P.savefig(filename, **kwargs)
-        else:
-            P.show()
+# Not used currently
+#     def figure_plot(self, chr, filename, **kwargs):
+#         """takes phasing results and plots them for the given chromosome(s)"""
+#         P.rcParams['figure.figsize'] = (16.0, 10.0)
+#
+#
+#         ###Modifying point size:
+#         pointsize = 3
+#         _, nsamples = self.data.BAF.shape
+#         ntracks = 2
+#         nplots = nsamples * ntracks
+#         chrloc = self.data.probe_loc.ix[self.data.probe_loc["chr"]==chr,:]
+#         pos = chrloc["position"].values
+#         idx = chrloc["idx"].values
+#
+#         segidx = np.flatnonzero(self.results.joint_segments["chr"]==chr)
+#
+#         nsegments = len(segidx)
+#         seglen = (self.results.joint_segments.ix[segidx, "endidx"] - \
+#             self.results.joint_segments.ix[segidx, "startidx"] + 1).values
+#         segcenter = ((self.results.joint_segments.ix[segidx, "endpos"] + \
+#             self.results.joint_segments.ix[segidx, "startpos"]) / 2).values
+#
+#         margin = 0#0.05
+#         height = (1.0 - (nsamples+1)*margin) / nsamples
+#         gs = [None] * nsamples
+#         top=1.0
+#         detrimental_positive_snp_idxs = []
+#         for samp in range(nsamples):
+#
+#             gs[samp] = gridspec.GridSpec(2, 1)
+#             gs[samp].update(left=.1, right=.99, top=top, bottom=top-height, wspace=0, hspace=0.0)#hspace=0.05
+#             top = top-height-margin
+#
+#             ## FIRST track: logR
+#             if samp==0:
+#                 orig_ax = P.subplot(gs[samp][0, 0])
+#                 orig_ax.yaxis.set_ticks([-1, 0, 1])
+#                 orig_ax.yaxis.set_label_coords(-0.06, orig_ax.yaxis.label.get_position()[1])
+#                 self.__suppress_tick_marks(orig_ax.xaxis)
+#             else:
+#                 ax1 = P.subplot(gs[samp][0, 0], sharey=orig_ax)
+#                 ax1.yaxis.set_ticks([-1, 0, 1])
+#                 ax1.yaxis.set_label_coords(-0.06, ax1.yaxis.label.get_position()[1])
+#                 self.__suppress_tick_marks(ax1.xaxis)
+#
+#             ###Plot the logr points...
+#             P.plot(pos, self.data.logR[idx,samp], self.marker_char, markersize=pointsize, #self.marker_size
+#                    markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
+#             #P.ylabel("logR")
+#
+#             #Draw logr boundaries
+#             # self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax1)
+#
+#
+#             total_cn = self.results.joint_major[segidx,samp] + self.results.joint_minor[segidx,samp]
+#
+#             total_cn_txt = total_cn.astype(str)
+#
+#             # CN text
+#             # for seg in range(nsegments):
+#
+#                 # seg_from_pos = self.results.joint_segments.ix[segidx[seg], "startpos"]
+#                 # seg_to_pos = self.results.joint_segments.ix[segidx[seg], "endpos"]
+#                 # seg_from = self.results.joint_segments.ix[segidx[seg], "startidx"]
+#                 # seg_to = self.results.joint_segments.ix[segidx[seg], "endidx"]
+#                 # segmean = self.data.logR[seg_from:(seg_to+1), samp].mean()
+#
+#                 # #Plot of the line  indicating the logr
+#                 # P.plot([seg_from_pos, seg_to_pos], [segmean, segmean] , '-', color=self.col_lowess)
+#                 # P.text(segcenter[seg], ax1.get_ylim()[1]*0.6, total_cn_txt[seg], horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
+#
+#             # lowess
+#
+#             ## SECOND track: BAF
+#             ax2 = P.subplot(gs[samp][1, 0])
+#             ax2.yaxis.set_ticks([.0, .33, .66, 1])
+#             ax2.yaxis.set_label_coords(-0.06, ax2.yaxis.label.get_position()[1])
+#             self.__suppress_tick_marks(ax2.xaxis)
+#
+#             for seg in range(nsegments):
+#
+#                 seg_from = self.results.joint_segments.ix[segidx[seg], "startidx"]
+#                 seg_to = self.results.joint_segments.ix[segidx[seg], "endidx"]
+#                 bafdat = self.data.BAF[seg_from:(seg_to+1),samp]
+#
+#                 if self.germline_deleterious:
+#                     detrimental_dat = self.data.detrimental_gl_snps[seg_from:(seg_to+1)]
+#
+#                 ref = self.results.reference[segidx[seg]]
+#
+#                 loh = (self.results.joint_minor[segidx[seg], ref] == 0).repeat(seglen[seg])
+#
+#                 positive = (self.results.bafstate[seg_from:(seg_to+1), ref] == 3) | ((self.results.bafstate[seg_from:(seg_to+1), ref]==4) & loh)
+#
+#                 negative = (self.results.bafstate[seg_from:(seg_to+1), ref] == 1) | ((self.results.bafstate[seg_from:(seg_to+1), ref]==0) & loh)
+#
+#                 if self.germline_deleterious:
+#                     #Here determine if any of the snps in the segment are thought to be detrimental
+#                     detrimental = (detrimental_dat > 0)
+#                     detrimental = detrimental.values.flatten()
+#                 segpos = pos[(idx>=seg_from) & (idx<=seg_to)]
+#
+#
+#                 bafdat =  bafdat[range(segpos.shape[0])]
+#
+#                 positive = positive[range(segpos.shape[0])]
+#
+#                 negative = negative[range(segpos.shape[0])]
+#
+#                 detrimental = detrimental[range(segpos.shape[0])]
+#
+#
+#
+#                 # P.plot(segpos[positive], bafdat[positive], self.marker_char, markersize=pointsize,#self.marker_size,
+#                 #        markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)#modify here and change from col_pos
+#                 # P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=pointsize,#self.marker_size,
+#                 #        markerfacecolor=self.col_neg, markeredgecolor=self.col_neg)
+#                 P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=pointsize,#self.marker_size,
+#                        markerfacecolor=[ 0.12156863 , 0.47058824 , 0.70588235], markeredgecolor=[ 0.12156863 , 0.47058824 , 0.70588235])
+#                 P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=pointsize,#,self.marker_size,
+#                        markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
+#                 #if self.germline_deleterious:
+#                     #Plot the potentially deleterious SNPs
+#                     #P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5,
+#                         #markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)
+#
+#                 ## mark the reference
+#                 # if samp == ref:
+#                 #     if samp == 0:
+#                 #         ypos = orig_ax.get_ylim()[1]
+#                 #         orig_ax.plot([segpos[0], segpos[-1]], [ypos, ypos], 'r-', linewidth=5)
+#                 #     else:
+#                 #         ypos = ax1.get_ylim()[1]
+#                 #         ax1.plot([segpos[0], segpos[-1]], [ypos, ypos], 'r-', linewidth=5)
+#
+#                 ## draw major/minor CN
+#                 #P.text(segcenter[seg], .70, str(self.results.joint_major[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
+#                 #P.text(segcenter[seg], .30, str(self.results.joint_minor[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
+#             ####So here we can put in sample name:
+#
+#             P.ylabel(self.data.sample_names[samp])
+#             P.ylim([0,1])
+#             ####Draw baf boundaries
+#             #self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax2)
+#
+#             ####So here we want to draw the boundaries
+#             current_chrom = self.results.joint_segments.ix[segidx[0], "chr"]
+#
+#             orig_segments_starts = self.data.orig_segments.loc[self.data.orig_segments["chr"] == current_chrom]
+#
+#             orig_segments_starts = orig_segments_starts.loc[orig_segments_starts["sample"] == samp]
+#
+#             orig_segments_starts = orig_segments_starts["startpos"]
+#
+#             #self.__draw_segment_boundaries(orig_segments_starts, ax2)
+#             #self.__draw_orig_segment_boundaries(orig_segments_starts, ax2)
+#
+#
+#             # ## THIRD track: llratio
+#             # ax3 = P.subplot(gs[samp][2, 0])
+#             # ax3.yaxis.set_ticks([-50, 0, 50])
+#             # ax3.yaxis.set_label_coords(-0.06, ax3.yaxis.label.get_position()[1])
+#
+#             # llr  = self.results.llratio[idx,samp]
+#             # ###Need some plotting for all values of llr otherwise scale is set incorrectly...
+#             # llr = np.nan_to_num(llr)
+#
+#             # positive = llr>0
+#             # P.plot(pos[positive], llr[positive], self.marker_char, markersize=self.marker_size,
+#             #        markerfacecolor=self.col_llr_pos, markeredgecolor=self.col_llr_pos)
+#
+#             # P.plot(pos[~positive], llr[~positive], self.marker_char, markersize=self.marker_size,
+#             #        markerfacecolor=self.col_llr_neg, markeredgecolor=self.col_llr_neg)
+#             # if samp==(nsamples-1):
+#             #     P.xlabel('genome position')
+#             # P.ylabel('llratio')
+#             # P.ylim([-100,100])
+#             # self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax3)
+#             # ax3.axhline(0.1, 0, 1, color = self.col_llr_pos)
+#             # pvalues = self.results.pvals[segidx,samp]
+#             # pvalues_txt = pvalues.astype(str)
+#
+#             # pvalues_txt[pvalues>=0] = '****'
+#             # pvalues_txt[pvalues>=0.0001] = '***'
+#             # pvalues_txt[pvalues>=0.001] = '**'
+#             # pvalues_txt[pvalues>=0.01] = '*'
+#             # pvalues_txt[pvalues>0.05] = ''
+#
+#             # #Draw stars
+#             # for i,txt in enumerate(pvalues_txt):
+#             #     P.text(segcenter[i], -40, txt, horizontalalignment='center', fontsize=self.font_size, color=self.col_pvaltext, fontweight='bold')
+#
+#
+#        if filename is not None:
+#            P.savefig(filename, **kwargs)
+#        else:
+#            P.show()
 
 
     def __suppress_tick_marks(self, ax):
@@ -1472,7 +1485,6 @@ class BAFPhasingWriter(object):
             colnames_A = [col + "_A" for col in uniq_cols]
             colnames_B = [col + "_B" for col in uniq_cols]
             AB = self.results.joint_segments
-            #import pdb; pdb.set_trace()
             A = pd.DataFrame(self.results.joint_major, columns=colnames_A, index=S.index)
             B = pd.DataFrame(self.results.joint_minor, columns=colnames_B, index=S.index)
             #raw_input(B)
@@ -1493,31 +1505,6 @@ class BAFPhasingWriter(object):
                     AB_final = AB_final.append(pd.DataFrame(data = ABreg), ignore_index=True)
 
             AB_final.to_csv(os.path.join(outdir, filename), sep=delim, index=False)
-
-
-
-
-
-
-
-
-
-
-
-
-            #Frame = Frame.append(pandas.DataFrame(data = SomeNewLineOfData), ignore_index=True)
-
-
-
-
-
-
-        #A = pd.DataFrame(self.results.joint_major, columns=colnames_A, index=S.index)
-        #B = pd.DataFrame(self.results.joint_minor, columns=colnames_B, index=S.index)
-        #final = pd.concat((S,A,B), axis=1)
-
-        #raw_input(final)
-        #final.to_csv(os.path.join((outdir + "/band_switching/"), filename), sep=delim, index=False)
 
 
 
