@@ -16,3 +16,10 @@ Thumbs.db
 examples/*.out
 minimum_event_distance/*.fst
 minimum_event_distance/*.txt
+# fstlib binaries
+fstlib/cExtensions/fst_align_log
+fstlib/cExtensions/fst_align_std
+fstlib/cExtensions/fst_sp_std
+fstlib/cExtensions/lazydetmin
+fstlib/cExtensions/pdtintersect
+

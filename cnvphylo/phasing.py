@@ -952,9 +952,21 @@ class BAFPhasingPlot(object):
         [166,86,40],
         [247,129,191]]) / 255
 
-    col_neg = CSCHEME_PAIRED[0,:]
-    col_pos = CSCHEME_PAIRED[1,:]
+    CSCHEME_BLGROR = np.array([
+        [231, 111, 36],
+        [202, 194, 199],
+        [73, 84, 104]]) / 255
+
+    CSCHEME_NEW = np.array([
+        [250, 199, 11],
+        [223, 14, 98],
+        [33, 23, 74]]) / 255
+
     col_grey = np.array([.7, .7, .7])
+    col_neg = CSCHEME_NEW[0,:]
+    col_pos = CSCHEME_NEW[2,:]
+    col_masked = col_grey
+    #col_grey = CSCHEME_RDYLBU[1,:]
     col_llr_pos = CSCHEME_PAIRED[3,:]
     col_llr_neg = CSCHEME_PAIRED[2,:]
     col_line = CSCHEME_SET1[3,:]
@@ -1025,7 +1037,7 @@ class BAFPhasingPlot(object):
             ###Plot the logr points...
             #Was the logR plot color:self.col_logr, currently:
             P.plot(pos, self.data.logR[idx,samp], self.marker_char, markersize=self.marker_size,
-                   markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
+                   markerfacecolor=self.col_grey, markeredgecolor=self.col_grey, alpha=0.1)
             P.ylabel("logR")
 
             #Draw logr boundaries
@@ -1097,20 +1109,18 @@ class BAFPhasingPlot(object):
 
 
                 P.plot(segpos[positive], bafdat[positive], self.marker_char, markersize=self.marker_size,
-                       markerfacecolor=self.col_pos, markeredgecolor=self.col_pos)#modify here and change from col_pos
+                       markerfacecolor=self.col_pos, markeredgecolor=self.col_pos, alpha=0.5)#modify here and change from col_pos
                 P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=self.marker_size,
-                       markerfacecolor=self.col_neg, markeredgecolor=self.col_neg)#Was neg here
+                       markerfacecolor=self.col_neg, markeredgecolor=self.col_neg, alpha=0.5)#Was neg here
                 P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=self.marker_size,
-                       markerfacecolor=self.col_grey, markeredgecolor=self.col_grey)
+                       markerfacecolor=self.col_masked, markeredgecolor=self.col_masked, alpha=0.5)
                 #if self.germline_deleterious:
                     #Plot the potentially deleterious SNPs
                     #P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5,
                         #markerfacecolor=self.col_logr, markeredgecolor=self.col_logr)
 
                 # mark the reference
-                #ypos = ax1.get_ylim()[1]
                 if samp == ref:
-                    #ax1.plot([segpos[0], segpos[-1]], [ypos, ypos], 'r-', linewidth=5)
                     ax1.plot([segpos[0], segpos[-1]], [3.5, 3.5], 'r-', linewidth=3)
 
                 # draw major/minor CN
