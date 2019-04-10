@@ -138,7 +138,7 @@ def main():
         int(indices[x])
         index_list.append(indices[x])
 
-    swapped_segments = phasing_results.joint_segments.iloc[index_list]
+    swapped_segments = phasing_results.joint_segments.iloc[index_list].copy()
     #So now we need to write out the sample index as well
     swapped_segments['sample'] = samples
 
