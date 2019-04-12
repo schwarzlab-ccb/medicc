@@ -29,9 +29,9 @@ from . import CnvPhyloError
 NUMERICS = ['int16', 'int32', 'int64', 'float16', 'float32', 'float64']
 
 
-#These RMS are to be used in the generation of the distributions to which SNPs are assigned based on their respective read depths
-#These are calculated  by taking all the SNPs which are heterozygous in 2 to 40 patients from a TRACERx SNP panel based off 79 patients
-#Development of this is on hold for now and all depths are assigned the same sigma that was originally used.
+# These RMS are to be used in the generation of the distributions to which SNPs are assigned based on their respective read depths
+# These are calculated  by taking all the SNPs which are heterozygous in 2 to 40 patients from a TRACERx SNP panel based off 79 patients
+# Development of this is on hold for now and all depths are assigned the same sigma that was originally used.
 DEFAULT_DEPTHS = [50,
 100,
 150,
@@ -162,7 +162,7 @@ LLR_TRACK = False
 
 SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments",  "probe_loc", "chrs", "orig_segments", "detrimental_gl_snps", "sample_names"])
 SeqSNPData = collections.namedtuple("SeqSNPData", ["logR","tot", "var", "BAF", "segments",  "probe_loc", "chrs", "orig_segments","depth_sigmas", "detrimental_gl_snps", "sample_names"])
-BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals", "ubiq_loh_detrimental_snps"])
+BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals", "ubiq_loh_detrimental_snps", "ai_pvals", "adjusted_cn"])
 class SNPDataReader(object):
     """Reads the data for the BAF Phasing algorithm"""
     def __init__(self, baf_file, segment_file = None, delimiter=",", usingSequencingData = False,  depth_sigmas_file = None, germline_deleterious = False, orig_segments = None):
@@ -288,9 +288,9 @@ class SNPDataReader(object):
             print("No SNP probes found!")
             raise PhasingError("No SNP probes found!")
         print("Finished reading in SNP data")
-	print("Summary:")
-	print("Copy-number probes = %d" % cnprobes.sum())
-	print("SNP probes = %d" % (len(cnprobes) - cnprobes.sum()))
+        print("Summary:")
+        print("Copy-number probes = %d" % cnprobes.sum())
+        print("SNP probes = %d" % (len(cnprobes) - cnprobes.sum()))
 
         ## read segments
         segments = None
@@ -470,6 +470,17 @@ class BAFPhasing(object):
         bafs_used= np.zeros((nprobes, nsamples), dtype=float)
         llratio = np.empty((nprobes, nsamples), dtype=float)
         llratio[:] = np.nan # Default to nan, which will be the value when there is no reference
+        # P-value of allelic imbalance, using phasing
+        ai_pvals = np.ones((nsegments, nsamples), dtype=float)
+
+        # Adjusted CN based on phasing results. Default to -1 if CN is not
+        # adjusted.
+        #adjusted_cn = collections.namedtuple("adjusted_cn", ["joint_major", "joint_minor", "joint_total"])
+        adjusted_cn = {}
+        cn_empty = np.ones(joint_total.shape, dtype=int) * -1
+        adjusted_cn["joint_total"] = cn_empty.copy()
+        adjusted_cn["joint_major"] = cn_empty.copy()
+        adjusted_cn["joint_minor"] = cn_empty.copy()
 
         ## public segment x sample annotations (one per segment and sample):
         pvals = np.ones((nsegments, nsamples), dtype=float)
@@ -558,24 +569,25 @@ class BAFPhasing(object):
         #raw_input(sample_list)
         chrom_segs = segments["chr"].values
         count = 1
-        TARGET=3299
         for samp in sample_list:
-            BAF_TOTAL=0
             balanced = (joint_major[:,samp] == joint_minor[:,samp]) ## informative
             #raw_input(samp)
             ## internal segment annotations (one per segment):
-            loh = (joint_minor[:,samp]==0) ## LOH
+            loh = (joint_minor[:,samp] == 0) ## LOH
             balanced[loh] = False ## for the 0-0 case
 
             # avoid divide by zero
             baftheo = np.zeros(loh.size)
             joint_zero = joint_total[:,samp] == 0
-            baftheo[~joint_zero] = joint_major[~joint_zero,samp] /  joint_total[~joint_zero,samp] ## theoretical BAF
+            baftheo[~joint_zero] = joint_major[~joint_zero,samp] / joint_total[~joint_zero,samp] ## theoretical BAF
             balanced[joint_zero] = False
 
-            #baftheo[loh] = np.NaN
-            #raw_input(joint_major[:,samp])
-            #raw_input(joint_minor[:,samp])
+            # Set the reference sample for all segments
+            for seg in range(nsegments):
+                #if ~balanced[seg] & (reference[seg] == -1):
+                reference[seg] = ai_ref_by_chrom_list_flat_nd_array[seg]
+
+            #print segments
             for seg in range(nsegments):
 
                 ## compute BAF log likelihood
@@ -583,109 +595,94 @@ class BAFPhasing(object):
                 seg_end = segments.ix[seg, "endidx"]
                 baf = self.data.BAF[seg_start:(seg_end+1), samp]
 
+                cnmask = cnprobes[seg_start:(seg_end+1)]
+
                 if self.usingSequencingData:
                     tot = self.data.tot[seg_start:(seg_end+1), samp]
                     tot = tot.reshape(-1,1).repeat(5, axis=1)
                     sigmas = np.apply_over_axes(vecfunc_read_depth_to_sigma, tot, [0])
 
+                # Check if there is AI between the two groups phased using
+                # reference phasing
+                ref = reference[seg]
+                if ref < 0:
+                    continue
+                baf_ref = self.data.BAF[seg_start:(seg_end+1), ref]
+                positive = baf_ref > 0.5
+                negative = baf_ref < 0.5
+
+                baf_tmp = baf.copy()
+                baf_tmp[negative] = 1 - baf_tmp[negative]
+                bt = np.nanmean(baf_tmp[~cnmask])
+
+                baf_pos = baf[positive & ~cnmask]
+                baf_neg = baf[negative & ~cnmask]
+
+                t, p = scipy.stats.ttest_ind(baf_pos, baf_neg)
+                if np.isnan(p):
+                    p = 1
+
+                # Adjust the CN using phasing information
+                ai_threshold_balance = 0.001
+                ai_threshold_nobalance = 0.05
+                # If balanced regions shows AI, then it should be unbalanced
+                if balanced[seg] and (p < ai_threshold_balance):
+                    if np.nanmean(baf_pos) > 0.5:
+                        adjusted_cn["joint_minor"][seg,samp] = joint_minor[seg,samp]
+                        adjusted_cn["joint_major"][seg,samp] = joint_major[seg,samp] + 1
+                    else:
+                        adjusted_cn["joint_minor"][seg,samp] = joint_minor[seg,samp] + 1
+                        adjusted_cn["joint_major"][seg,samp] = joint_major[seg,samp]
+                    adjusted_cn["joint_total"][seg,samp] = joint_total[seg,samp] + 1
+                # If unbalanced region does not show AI, it should be balanced
+                elif ~balanced[seg] and (p > ai_threshold_nobalance):
+                    adjusted_cn["joint_minor"][seg,samp] = joint_minor[seg,samp]
+                    adjusted_cn["joint_major"][seg,samp] = joint_minor[seg,samp]
+                    adjusted_cn["joint_total"][seg,samp] = joint_minor[seg,samp] + joint_major[seg,samp]
+
+                # We don't want to indicate AI in the reference, because it
+                # will always be imbalanced
+                if ref == samp:
+                    p = 1
+
+                ai_pvals[seg,samp] = p
                 baf = baf.reshape(-1,1).repeat(5, axis=1)
 
+                if joint_major[seg,samp] < joint_minor[seg,samp] or adjusted_cn["joint_major"][seg,samp] < adjusted_cn["joint_minor"][seg,samp]:
+                    bt = 1 - bt
 
                 mu = np.zeros((seglen[seg], 5))
                 mu[:,0] = 0.0
-                mu[:,1] = 1 - baftheo[seg] if ~balanced[seg] else np.NaN ## theoretical BAF
-                mu[:,2] = 0.5 if balanced[seg] else np.NaN
-                mu[:,3] = baftheo[seg] if ~balanced[seg] else np.NaN ## theoretical BAF
+                mu[:,1] = 1 - bt # theoretical BAF
+                mu[:,2] = 0.5 if balanced[seg] else np.nan
+                mu[:,3] = bt # theoretical BAF
                 mu[:,4] = 1.0
 
                 if self.usingSequencingData:
                     #using different depths and different sigmas
                     bafll = self.__truncnormlogpdf(baf, mu, s=np.sqrt(0.0053), a=0, b=1)
-
                 else:
                     #using same sigma for all snps
                     bafll = self.__truncnormlogpdf(baf, mu, s=np.sqrt(0.0053), a=0, b=1)
 
-                cnmask = cnprobes[seg_start:(seg_end+1)]
-
-
                 bafposll[seg_start:(seg_end + 1), samp] = bafll[:,3]
                 bafnegll[seg_start:(seg_end + 1), samp] = bafll[:,1]
 
-                bafs_used[seg_start:(seg_end + 1), samp] =baf[:,1]
+                bafs_used[seg_start:(seg_end + 1), samp] = baf[:,1]
 
-
-
-
-
-                #print(bafll)
-
-                ###TODAY
-                maxstates = bafll
-                #maxstates[np.where(np.isnan(maxstates))] = 1
+                # In balanced case, we force this back to nan so that it
+                # doesn't get phased/colored when the plot is generated
+                if balanced[seg]:
+                    bafll[:,3] = np.nan
+                    bafll[:,1] = np.nan
 
                 maxstates = np.nanargmax(bafll, 1)
-                #uncommenting maxstates[np.where(np.isnan(maxstates))] = 1 for the Wilms run as we had the following error:
-                # Traceback (most recent call last):
-                #   File "/SAN/swantonlab/pancancer_multiregion/KIRC/KIRC_Turajlic/MSAI_detection/scripts/medicc/medicc/medicc_snpphase.py", line 212, in <module>
-                #     retval = main()
-                #   File "/SAN/swantonlab/pancancer_multiregion/KIRC/KIRC_Turajlic/MSAI_detection/scripts/medicc/medicc/medicc_snpphase.py", line 113, in main
-                #     phasing_results = phaser.phase()
-                #   File "/SAN/swantonlab/pancancer_multiregion/KIRC/KIRC_Turajlic/MSAI_detection/scripts/medicc/medicc/cnvphylo/phasing.py", line 377, in phase
-                #     result = self.__phase(joint_segments, joint_major, joint_minor)
-                #   File "/SAN/swantonlab/pancancer_multiregion/KIRC/KIRC_Turajlic/MSAI_detection/scripts/medicc/medicc/cnvphylo/phasing.py", line 750, in __phase
-                #     maxstates = np.nanargmax(bafll, 1)
-                #   File "/share/apps/genomics/tracerx-pipeline/lung/lib/python2.7/site-packages/numpy/lib/nanfunctions.py", line 444, in nanargmax
-                #     raise ValueError("All-NaN slice encountered")
-                # ValueError: All-NaN slice encountered
-
-
-                #print(maxstates)
                 bafmax[seg_start:(seg_end+1), samp] = maxstates
-
-
-                # if possible use as reference
-                # TBKW change which samples are reference based on the separation of their BAF bands, e.g. rough measure such as their variance...
-                # if ~balanced[seg] & (reference[seg]==-1):
-                #     seg_oqrs = []
-                #     for sample in range(nsamples):
-                #         baf = self.data.BAF[seg_start:(seg_end+1), sample]9
-                #         q85, q15 = np.percentile(baf,[85 ,15])
-                #         outer_quartile_range = q85 - q15
-                #         seg_oqrs.append(outer_quartile_range)
-                #     reference[seg] = np.argmax(seg_oqrs)
-                # raw_input(count)
-                # raw_input(balanced[seg])
-                # raw_input(reference[seg])
-                # raw_input(segments.iloc[seg])
-
-                ####Another way to select the reference
-
-
-
-
-                if ~balanced[seg] & (reference[seg]==-1):
-                    #reference[seg] = samp
-                    #So here we want to select the top most region from the relevant list that is
-                    #imbalanced in this region...
-                    #reference[seg] = ai_ref_by_chrom[seg]
-                    reference[seg] = ai_ref_by_chrom_list_flat_nd_array[seg]
-
-                count = count + 1
-
-            pass
-        pass
-
-
-        onesforbalanced = balanced.astype(int)
-        for i in range(24):
-            chrom_inds = np.where(chrom_segs == i)
-
 
         bafmax[cnprobes,:] = -1
 
-        bafposll[cnprobes,:] = np.NaN
-        bafnegll[cnprobes,:] = np.NaN
+        bafposll[cnprobes,:] = np.nan
+        bafnegll[cnprobes,:] = np.nan
         #reference[reference==-1] = 0 ## default reference # Leave reference == -1 if there is none
 
         ## now phase
@@ -705,14 +702,14 @@ class BAFPhasing(object):
 
                     llr = flipll - noflipll
 
-                    llratio[seg_start:(seg_end+1),samp] = llr
+                    llratio[seg_start:(seg_end+1), samp] = llr
                     testval = llr[~np.isnan(llr)]
-                    if len(testval)>7: ## at least some probes usable
+                    if len(testval) > 7: ## at least some probes usable
                         t, p = scipy.stats.ttest_1samp(testval, 0)
-                        if t>0:
-                            p=p/2
+                        if t > 0:
+                            p = p/2
                         else:
-                            p = 1-p
+                            p = 1 - p
 
                         if p<0.05:
                             tmp = joint_major[seg, samp]
@@ -762,11 +759,7 @@ class BAFPhasing(object):
         else:
             ubiq_loh_detrimental_snps = None
 
-        #glSNPBAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals", "ubiq_loh_preserved_det_snps"])
-
-
-
-        return BAFPhasingResult(bafmax, llratio, joint_segments, joint_major, joint_minor, reference, pvals, ubiq_loh_detrimental_snps)
+        return BAFPhasingResult(bafmax, llratio, joint_segments, joint_major, joint_minor, reference, pvals, ubiq_loh_detrimental_snps, ai_pvals, adjusted_cn)
 
 
     def __consensus_phase(self, joint_segments, joint_major, joint_minor, output_dir):
@@ -965,6 +958,7 @@ class BAFPhasingPlot(object):
     col_neg = CSCHEME_NEW[0,:]
     col_pos = CSCHEME_NEW[2,:]
     col_masked = col_grey
+    col_black = np.array([0,0,0])
     #col_grey = CSCHEME_RDYLBU[1,:]
     col_llr_pos = CSCHEME_PAIRED[3,:]
     col_llr_neg = CSCHEME_PAIRED[2,:]
@@ -1059,14 +1053,18 @@ class BAFPhasingPlot(object):
                 P.plot([seg_from_pos, seg_to_pos], [segmean, segmean] , '-', color=self.col_lowess)
                 P.text(segcenter[seg], ax1.get_ylim()[1]*0.6, total_cn_txt[seg], horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
 
+
             ## SECOND track: BAF
             ax2 = P.subplot(gs[samp][1, 0])
             ax2.yaxis.set_ticks([.0, .33, .66, 1])
             ax2.yaxis.set_label_coords(-0.06, ax2.yaxis.label.get_position()[1])
             self.__suppress_tick_marks(ax2.xaxis)
 
+
             for seg in range(nsegments):
 
+                seg_from_pos = self.results.joint_segments.ix[segidx[seg], "startpos"]
+                seg_to_pos = self.results.joint_segments.ix[segidx[seg], "endpos"]
                 seg_from = self.results.joint_segments.ix[segidx[seg], "startidx"]
                 seg_to = self.results.joint_segments.ix[segidx[seg], "endidx"]
                 bafdat = self.data.BAF[seg_from:(seg_to+1),samp]
@@ -1088,6 +1086,8 @@ class BAFPhasingPlot(object):
                 positive = positive[range(segpos.shape[0])]
                 negative = negative[range(segpos.shape[0])]
 
+                pos_mean = np.nanmean(bafdat[positive])
+                neg_mean = np.nanmean(bafdat[negative])
 
                 P.plot(segpos[positive], bafdat[positive], self.marker_char, markersize=self.marker_size,
                        markerfacecolor=self.col_pos, markeredgecolor=self.col_pos, alpha=0.5)#modify here and change from col_pos
@@ -1095,6 +1095,10 @@ class BAFPhasingPlot(object):
                        markerfacecolor=self.col_neg, markeredgecolor=self.col_neg, alpha=0.5)#Was neg here
                 P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=self.marker_size,
                        markerfacecolor=self.col_masked, markeredgecolor=self.col_masked, alpha=0.5)
+                P.plot([seg_from_pos, seg_to_pos], [pos_mean, pos_mean] , ':', color=self.col_pos)
+                P.plot([seg_from_pos, seg_to_pos], [neg_mean, neg_mean] , ':', color=self.col_neg)
+                P.text(segcenter[seg], 0.3 if pos_mean > neg_mean else 0.7, str(round(pos_mean,3)), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_black, fontweight=self.font_weight)
+                P.text(segcenter[seg], 0.3 if neg_mean > pos_mean else 0.7, str(round(neg_mean,3)), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_black, fontweight=self.font_weight)
                 #if self.germline_deleterious:
                     #Plot the potentially deleterious SNPs
                     #P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5,
@@ -1105,14 +1109,24 @@ class BAFPhasingPlot(object):
                     ax1.plot([segpos[0], segpos[-1]], [3.5, 3.5], 'r-', linewidth=3)
 
                 # draw major/minor CN
-                P.text(segcenter[seg], .70, str(self.results.joint_major[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
-                P.text(segcenter[seg], .30, str(self.results.joint_minor[segidx[seg],samp]), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
+                major = str(self.results.joint_major[segidx[seg],samp])
+                minor = str(self.results.joint_minor[segidx[seg],samp])
+
+		# append the adjusted CN if we have picked one
+                if self.results.adjusted_cn["joint_major"][segidx[seg],samp] >= 0:
+                    major += " (" + str(self.results.adjusted_cn["joint_major"][segidx[seg],samp]) + ")"
+                    minor += " (" + str(self.results.adjusted_cn["joint_minor"][segidx[seg],samp]) + ")"
+
+                P.text(segcenter[seg], .90, major, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
+                P.text(segcenter[seg], .10, minor, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
 
             # So here we can put in sample name:
             P.ylabel(self.data.sample_names[samp], verticalalignment='bottom', x=-0.08)
             P.ylim([0,1])
             ####Draw baf boundaries
             #self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax2)
+
+
 
             ####So here we want to draw the boundaries
             current_chrom = self.results.joint_segments.ix[segidx[0], "chr"]
@@ -1134,7 +1148,9 @@ class BAFPhasingPlot(object):
 
             llr  = self.results.llratio[idx,samp]
             ###Need some plotting for all values of llr otherwise scale is set incorrectly...
+            #print "chr", chr, "sample", samp, "region idx", idx, "# non nan:", llr.size - np.isnan(llr).sum()
             llr = np.nan_to_num(llr)
+
 
             positive = llr>0
             P.plot(pos[positive], llr[positive], self.marker_char, markersize=self.marker_size,
@@ -1149,17 +1165,31 @@ class BAFPhasingPlot(object):
             self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax3)
             ax3.axhline(0.1, 0, 1, color = self.col_llr_pos)
             pvalues = self.results.pvals[segidx,samp]
+            #print(pvalues)
             pvalues_txt = pvalues.astype(str)
 
-            pvalues_txt[pvalues>=0] = '****'
-            pvalues_txt[pvalues>=0.0001] = '***'
-            pvalues_txt[pvalues>=0.001] = '**'
-            pvalues_txt[pvalues>=0.01] = '*'
+            pvalues_txt[pvalues>=0] = 'msai:****'
+            pvalues_txt[pvalues>=0.0001] = 'msai:***'
+            pvalues_txt[pvalues>=0.001] = 'msai:**'
+            pvalues_txt[pvalues>=0.01] = 'msai:*'
             pvalues_txt[pvalues>0.05] = ''
 
             #Draw stars
             for i,txt in enumerate(pvalues_txt):
-                P.text(segcenter[i], -40, txt, horizontalalignment='center', fontsize=self.font_size, color=self.col_pvaltext, fontweight='bold')
+                P.text(segcenter[i], -50, txt, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_pvaltext, fontweight='bold')
+
+            # Indicate level of AI based on reference phased probes
+            ai_pvalues = self.results.ai_pvals[segidx,samp]
+            ai_pvalues_txt = ai_pvalues.astype(str)
+            ai_pvalues_txt[ai_pvalues >= 0] = 'ai:****'
+            ai_pvalues_txt[ai_pvalues >= 0.0001] = 'ai:***'
+            ai_pvalues_txt[ai_pvalues >= 0.001] = 'ai:**'
+            ai_pvalues_txt[ai_pvalues >= 0.01] = 'ai:*'
+            ai_pvalues_txt[ai_pvalues > 0.05] = ''
+            #Draw stars
+            for i,txt in enumerate(ai_pvalues_txt):
+                #P.text(segcenter[i], 0.0, txt, horizontalalignment='center', fontsize=self.font_size, color=self.col_pvaltext, fontweight='bold')
+                P.text(segcenter[i], 50, txt, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_grey)
 
         if filename is not None:
             P.savefig(filename, **kwargs)
@@ -1171,19 +1201,16 @@ class BAFPhasingPlot(object):
     def __suppress_tick_marks(self, ax):
         ax.set_tick_params(
             which='both',      # both major and minor ticks are affected
-            bottom='off',      # ticks along the bottom edge are off
-            top='off',         # ticks along the top edge are off
-            labelbottom='off') # labels along the bottom edge are off
+            bottom=False,      # ticks along the bottom edge are off
+            top=False,         # ticks along the top edge are off
+            labelbottom=False) # labels along the bottom edge are off
 
     def __draw_segment_boundaries(self, bounds, ax):
-        # print(ax)
         for b in bounds:
-            # print(b)
             ax.axvline(b, ymin=0, ymax=1, color = self.col_line)
 
     def __draw_orig_segment_boundaries(self, bounds, ax):
         for b in bounds:
-
             ax.axvline(b, ymin=0, ls='dashed', linewidth=2, ymax=1, color = self.col_logr)
 
 

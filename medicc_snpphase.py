@@ -193,8 +193,8 @@ def main():
     if not options.no_plot:
         plotter = cnvphylo.phasing.BAFPhasingPlot(baf_data, phasing_results, usingSequencingData=options.sequencing, germline_deleterious=options.germline_snps)
         for chr in baf_data.chrs:
-                logging.info("Chromosome " + str(chr))
-                plotter.plot(chr, os.path.join(all_chrom_images_dir, "phasing_chr" + str(chr) + ".png"), dpi=options.dpi)
+            logging.info("Chromosome " + str(chr))
+            plotter.plot(chr, os.path.join(all_chrom_images_dir, "phasing_chr" + str(chr) + ".png"), dpi=options.dpi)
         for chr in baf_data.chrs:
             if chr in chroms_to_print:
                 logging.info("Chromosome " + str(chr))
