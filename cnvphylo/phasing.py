@@ -584,10 +584,8 @@ class BAFPhasing(object):
 
             # Set the reference sample for all segments
             for seg in range(nsegments):
-                #if ~balanced[seg] & (reference[seg] == -1):
                 reference[seg] = ai_ref_by_chrom_list_flat_nd_array[seg]
 
-            #print segments
             for seg in range(nsegments):
 
                 ## compute BAF log likelihood
@@ -612,12 +610,17 @@ class BAFPhasing(object):
                 negative = baf_ref < 0.5
 
                 baf_tmp = baf.copy()
-                baf_tmp[negative] = 1 - baf_tmp[negative]
+                # Mirror the "positive" BAFs around 0.5
+                baf_tmp[negative] = ((baf_tmp[negative] - 0.5) * -1) + 0.5
                 bt = np.nanmean(baf_tmp[~cnmask])
+                if bt < 0.5:
+                    bt = ((bt - 0.5) * -1) + 0.5
 
                 baf_pos = baf[positive & ~cnmask]
                 baf_neg = baf[negative & ~cnmask]
 
+                # Test for allelic imbalance between groups of positions phased
+                # using reference phasing
                 t, p = scipy.stats.ttest_ind(baf_pos, baf_neg)
                 if np.isnan(p):
                     p = 1
@@ -644,19 +647,19 @@ class BAFPhasing(object):
                 # will always be imbalanced
                 if ref == samp:
                     p = 1
+                ai_pvals[seg, samp] = p
 
-                ai_pvals[seg,samp] = p
-                baf = baf.reshape(-1,1).repeat(5, axis=1)
+                baf = baf.reshape(-1, 1).repeat(5, axis=1)
 
-                if joint_major[seg,samp] < joint_minor[seg,samp] or adjusted_cn["joint_major"][seg,samp] < adjusted_cn["joint_minor"][seg,samp]:
-                    bt = 1 - bt
+                #if joint_major[seg,samp] < joint_minor[seg,samp] or adjusted_cn["joint_major"][seg,samp] < adjusted_cn["joint_minor"][seg,samp]:
+                #    bt = 1 - bt
 
                 mu = np.zeros((seglen[seg], 5))
-                mu[:,0] = 0.0
-                mu[:,1] = 1 - bt # theoretical BAF
-                mu[:,2] = 0.5 if balanced[seg] else np.nan
-                mu[:,3] = bt # theoretical BAF
-                mu[:,4] = 1.0
+                mu[:, 0] = 0.0
+                mu[:, 1] = 1.0 - bt
+                mu[:, 2] = 0.5 if balanced[seg] else np.nan
+                mu[:, 3] = bt
+                mu[:, 4] = 1.0
 
                 if self.usingSequencingData:
                     #using different depths and different sigmas
@@ -665,25 +668,24 @@ class BAFPhasing(object):
                     #using same sigma for all snps
                     bafll = self.__truncnormlogpdf(baf, mu, s=np.sqrt(0.0053), a=0, b=1)
 
-                bafposll[seg_start:(seg_end + 1), samp] = bafll[:,3]
                 bafnegll[seg_start:(seg_end + 1), samp] = bafll[:,1]
+                bafposll[seg_start:(seg_end + 1), samp] = bafll[:,3]
 
                 bafs_used[seg_start:(seg_end + 1), samp] = baf[:,1]
 
                 # In balanced case, we force this back to nan so that it
                 # doesn't get phased/colored when the plot is generated
                 if balanced[seg]:
-                    bafll[:,3] = np.nan
-                    bafll[:,1] = np.nan
+                    bafll[:, 3] = np.nan
+                    bafll[:, 1] = np.nan
 
                 maxstates = np.nanargmax(bafll, 1)
                 bafmax[seg_start:(seg_end+1), samp] = maxstates
 
-        bafmax[cnprobes,:] = -1
+        bafmax[cnprobes, :] = -1
 
-        bafposll[cnprobes,:] = np.nan
-        bafnegll[cnprobes,:] = np.nan
-        #reference[reference==-1] = 0 ## default reference # Leave reference == -1 if there is none
+        bafposll[cnprobes, :] = np.nan
+        bafnegll[cnprobes, :] = np.nan
 
         ## now phase
         for samp in range(nsamples):
@@ -711,7 +713,7 @@ class BAFPhasing(object):
                         else:
                             p = 1 - p
 
-                        if p<0.05:
+                        if p < 0.05:
                             tmp = joint_major[seg, samp]
                             joint_major[seg, samp] = joint_minor[seg, samp]
                             joint_minor[seg, samp] = tmp
@@ -911,15 +913,15 @@ class BAFPhasing(object):
 
     def __truncnormlogpdf(self, x, mu, s, a, b):
         """truncated normal log pdf"""
-        alpha = ( a - mu ) / s
-        beta = ( b - mu ) / s
-        xi = ( x - mu ) / s
+        alpha = (a - mu) / s
+        beta = (b - mu) / s
+        xi = (x - mu) / s
 
         alpha_cdf = sp.stats.norm.cdf(alpha, 0, 1)
         beta_cdf = sp.stats.norm.cdf(beta, 0, 1)
         xi_lpdf = sp.stats.norm.logpdf(xi, 0, 1)
 
-        p = xi_lpdf - np.log( beta_cdf - alpha_cdf ) - np.log(s);
+        p = xi_lpdf - np.log(beta_cdf - alpha_cdf) - np.log(s);
 
         return p
 
@@ -958,6 +960,7 @@ class BAFPhasingPlot(object):
     col_neg = CSCHEME_NEW[0,:]
     col_pos = CSCHEME_NEW[2,:]
     col_masked = col_grey
+    col_invisible = np.array([1,1,1,1])
     col_black = np.array([0,0,0])
     #col_grey = CSCHEME_RDYLBU[1,:]
     col_llr_pos = CSCHEME_PAIRED[3,:]
@@ -1067,7 +1070,7 @@ class BAFPhasingPlot(object):
                 seg_to_pos = self.results.joint_segments.ix[segidx[seg], "endpos"]
                 seg_from = self.results.joint_segments.ix[segidx[seg], "startidx"]
                 seg_to = self.results.joint_segments.ix[segidx[seg], "endidx"]
-                bafdat = self.data.BAF[seg_from:(seg_to+1),samp]
+                bafdat = self.data.BAF[seg_from:(seg_to+1), samp]
 
                 # if self.germline_deleterious:
                 #     detrimental_dat = self.data.detrimental_gl_snps[seg_from:(seg_to+1)]
@@ -1090,15 +1093,15 @@ class BAFPhasingPlot(object):
                 neg_mean = np.nanmean(bafdat[negative])
 
                 P.plot(segpos[positive], bafdat[positive], self.marker_char, markersize=self.marker_size,
-                       markerfacecolor=self.col_pos, markeredgecolor=self.col_pos, alpha=0.5)#modify here and change from col_pos
+                       markerfacecolor=self.col_pos, markeredgecolor=self.col_pos, alpha=0.5)
                 P.plot(segpos[negative], bafdat[negative], self.marker_char, markersize=self.marker_size,
-                       markerfacecolor=self.col_neg, markeredgecolor=self.col_neg, alpha=0.5)#Was neg here
+                       markerfacecolor=self.col_neg, markeredgecolor=self.col_neg, alpha=0.5)
                 P.plot(segpos[~positive & ~negative], bafdat[~positive & ~negative], self.marker_char, markersize=self.marker_size,
                        markerfacecolor=self.col_masked, markeredgecolor=self.col_masked, alpha=0.5)
                 P.plot([seg_from_pos, seg_to_pos], [pos_mean, pos_mean] , ':', color=self.col_pos)
                 P.plot([seg_from_pos, seg_to_pos], [neg_mean, neg_mean] , ':', color=self.col_neg)
-                P.text(segcenter[seg], 0.3 if pos_mean > neg_mean else 0.7, str(round(pos_mean,3)), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_black, fontweight=self.font_weight)
-                P.text(segcenter[seg], 0.3 if neg_mean > pos_mean else 0.7, str(round(neg_mean,3)), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_black, fontweight=self.font_weight)
+                P.text(segcenter[seg], 0.3 if pos_mean < neg_mean else 0.7, str(round(pos_mean,3)), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_invisible if np.isnan(pos_mean) else self.col_black, fontweight=self.font_weight)
+                P.text(segcenter[seg], 0.3 if neg_mean < pos_mean else 0.7, str(round(neg_mean,3)), horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_invisible if np.isnan(neg_mean) else self.col_black, fontweight=self.font_weight)
                 #if self.germline_deleterious:
                     #Plot the potentially deleterious SNPs
                     #P.plot(segpos[detrimental], bafdat[detrimental], self.marker_char, markersize=5,
@@ -1146,13 +1149,12 @@ class BAFPhasingPlot(object):
             ax3.yaxis.set_ticks([-50, 0, 50])
             ax3.yaxis.set_label_coords(-0.06, ax3.yaxis.label.get_position()[1])
 
-            llr  = self.results.llratio[idx,samp]
+            llr  = self.results.llratio[idx, samp]
             ###Need some plotting for all values of llr otherwise scale is set incorrectly...
-            #print "chr", chr, "sample", samp, "region idx", idx, "# non nan:", llr.size - np.isnan(llr).sum()
             llr = np.nan_to_num(llr)
 
 
-            positive = llr>0
+            positive = llr > 0
             P.plot(pos[positive], llr[positive], self.marker_char, markersize=self.marker_size,
                    markerfacecolor=self.col_llr_pos, markeredgecolor=self.col_llr_pos)
 
@@ -1165,14 +1167,13 @@ class BAFPhasingPlot(object):
             self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax3)
             ax3.axhline(0.1, 0, 1, color = self.col_llr_pos)
             pvalues = self.results.pvals[segidx,samp]
-            #print(pvalues)
             pvalues_txt = pvalues.astype(str)
 
-            pvalues_txt[pvalues>=0] = 'msai:****'
-            pvalues_txt[pvalues>=0.0001] = 'msai:***'
-            pvalues_txt[pvalues>=0.001] = 'msai:**'
-            pvalues_txt[pvalues>=0.01] = 'msai:*'
-            pvalues_txt[pvalues>0.05] = ''
+            pvalues_txt[pvalues >= 0] = 'msai:****'
+            pvalues_txt[pvalues >= 0.0001] = 'msai:***'
+            pvalues_txt[pvalues >= 0.001] = 'msai:**'
+            pvalues_txt[pvalues >= 0.01] = 'msai:*'
+            pvalues_txt[pvalues > 0.05] = ''
 
             #Draw stars
             for i,txt in enumerate(pvalues_txt):
