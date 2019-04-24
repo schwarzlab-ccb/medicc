@@ -72,7 +72,6 @@ DEFAULT_DEPTHS = [50,
 1900,
 1950,
 2000]
-0.07280109889280519
 # DEFAULT_DEPTH_SIGMAS = [0.0692472965000474,
 # 0.0597738062530356,
 # 0.0520129884192388,
@@ -153,15 +152,10 @@ DEFAULT_DEPTH_SIGMAS = [0.07280109889280519,
 0.07280109889280519,
 0.07280109889280519,
 0.07280109889280519]
-TEST = False
-LOGR_TRACK = False
-BAF_TRACK = False
-LLR_TRACK = False
 
 
-
-SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments",  "probe_loc", "chrs", "orig_segments", "detrimental_gl_snps", "sample_names"])
-SeqSNPData = collections.namedtuple("SeqSNPData", ["logR","tot", "var", "BAF", "segments",  "probe_loc", "chrs", "orig_segments","depth_sigmas", "detrimental_gl_snps", "sample_names"])
+SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments", "probe_loc", "chrs", "orig_segments", "detrimental_gl_snps", "sample_names"])
+SeqSNPData = collections.namedtuple("SeqSNPData", ["logR","tot", "var", "BAF", "segments", "probe_loc", "chrs", "orig_segments","depth_sigmas", "detrimental_gl_snps", "sample_names"])
 BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals", "ubiq_loh_detrimental_snps", "ai_pvals", "adjusted_cn"])
 class SNPDataReader(object):
     """Reads the data for the BAF Phasing algorithm"""
@@ -971,6 +965,8 @@ class BAFPhasingPlot(object):
     col_lowess = CSCHEME_PAIRED[5,:]
     col_logrmean = CSCHEME_SET1[3,:]
     col_logr = CSCHEME_PAIRED[4,:]
+    col_seg_joint = np.array([.7, .7, .7])
+    col_seg_orig = np.array([0,0,0])
 
     marker_size = 1.5
     marker_char = 'o'
@@ -995,8 +991,6 @@ class BAFPhasingPlot(object):
         P.rcParams['axes.xmargin'] = 0
 
         # If there are more than samples we need to resize figure so that it can be visualised
-
-
         ntracks = 3
         nplots = nsamples * ntracks
         chrloc = self.data.probe_loc.ix[self.data.probe_loc["chr"]==chr,:]
@@ -1023,6 +1017,13 @@ class BAFPhasingPlot(object):
             gs[samp].update(left=.1, right=.99, top=top, bottom=top-height, wspace=0, hspace=0.05)
             top = top-height-margin
 
+            ####So here we want to draw the boundaries
+            current_chrom = self.results.joint_segments.ix[segidx[0], "chr"]
+            orig_segments_starts = self.data.orig_segments.loc[self.data.orig_segments["chr"] == current_chrom]
+            orig_segments_starts = orig_segments_starts.loc[orig_segments_starts["sample"] == samp]
+            orig_segments_starts = orig_segments_starts["startpos"]
+            joint_segments_starts = self.results.joint_segments.ix[segidx, "startpos"]
+
             ## FIRST track: logR
             ax1 = P.subplot(gs[samp][0, 0])
             ax1.yaxis.set_ticks([-3, 0, 3])
@@ -1037,7 +1038,6 @@ class BAFPhasingPlot(object):
 
             #Draw logr boundaries
             #self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax1)
-
 
             total_cn = self.results.joint_major[segidx,samp] + self.results.joint_minor[segidx,samp]
 
@@ -1056,6 +1056,8 @@ class BAFPhasingPlot(object):
                 P.plot([seg_from_pos, seg_to_pos], [segmean, segmean] , '-', color=self.col_lowess)
                 P.text(segcenter[seg], ax1.get_ylim()[1]*0.6, total_cn_txt[seg], horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
 
+            self.__draw_segment_boundaries(joint_segments_starts, ax1)
+            self.__draw_orig_segment_boundaries(orig_segments_starts, ax1)
 
             ## SECOND track: BAF
             ax2 = P.subplot(gs[samp][1, 0])
@@ -1126,21 +1128,8 @@ class BAFPhasingPlot(object):
             # So here we can put in sample name:
             P.ylabel(self.data.sample_names[samp], verticalalignment='bottom', x=-0.08)
             P.ylim([0,1])
-            ####Draw baf boundaries
-            #self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax2)
 
-
-
-            ####So here we want to draw the boundaries
-            current_chrom = self.results.joint_segments.ix[segidx[0], "chr"]
-
-            orig_segments_starts = self.data.orig_segments.loc[self.data.orig_segments["chr"] == current_chrom]
-
-            orig_segments_starts = orig_segments_starts.loc[orig_segments_starts["sample"] == samp]
-
-            orig_segments_starts = orig_segments_starts["startpos"]
-
-            self.__draw_segment_boundaries(orig_segments_starts, ax2)
+            self.__draw_segment_boundaries(joint_segments_starts, ax2)
             self.__draw_orig_segment_boundaries(orig_segments_starts, ax2)
 
 
@@ -1164,7 +1153,8 @@ class BAFPhasingPlot(object):
                 P.xlabel('genome position')
             P.ylabel('llratio')
             P.ylim([-100,100])
-            self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax3)
+            self.__draw_segment_boundaries(joint_segments_starts, ax3)
+            self.__draw_orig_segment_boundaries(orig_segments_starts, ax3)
             ax3.axhline(0.1, 0, 1, color = self.col_llr_pos)
             pvalues = self.results.pvals[segidx,samp]
             pvalues_txt = pvalues.astype(str)
@@ -1208,11 +1198,11 @@ class BAFPhasingPlot(object):
 
     def __draw_segment_boundaries(self, bounds, ax):
         for b in bounds:
-            ax.axvline(b, ymin=0, ymax=1, color = self.col_line)
+            ax.axvline(b, ymin=0, ymax=1, ls='dashed', color=self.col_seg_joint)
 
     def __draw_orig_segment_boundaries(self, bounds, ax):
         for b in bounds:
-            ax.axvline(b, ymin=0, ls='dashed', linewidth=2, ymax=1, color = self.col_logr)
+            ax.axvline(b, ymin=0, ymax=1, color=self.col_seg_orig)
 
 
 class BAFPhasingWriter(object):
