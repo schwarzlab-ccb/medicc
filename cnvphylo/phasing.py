@@ -3,7 +3,6 @@ import numpy as np
 import scipy as sp
 import scipy.stats
 import scipy.interpolate
-# import pylab as P
 import matplotlib as mpl
 mpl.use('Agg')
 import matplotlib.pyplot as P
@@ -17,8 +16,6 @@ from cnvphylo import *
 from abc import *
 import logging
 import os.path
-#### Additions TBKW:
-#import pylab as plt
 import scipy.stats as stats
 
 from . import CnvPhyloError
@@ -566,15 +563,12 @@ class BAFPhasing(object):
         count = 1
         for samp in sample_list:
             balanced = (joint_major[:,samp] == joint_minor[:,samp]) ## informative
-            #raw_input(samp)
             ## internal segment annotations (one per segment):
             loh = (joint_minor[:,samp] == 0) ## LOH
             balanced[loh] = False ## for the 0-0 case
 
             # avoid divide by zero
-            baftheo = np.zeros(loh.size)
             joint_zero = joint_total[:,samp] == 0
-            baftheo[~joint_zero] = joint_major[~joint_zero,samp] / joint_total[~joint_zero,samp] ## theoretical BAF
             balanced[joint_zero] = False
 
             # Set the reference sample for all segments
@@ -1139,24 +1133,24 @@ class BAFPhasingPlot(object):
             ax3.yaxis.set_ticks([-50, 0, 50])
             ax3.yaxis.set_label_coords(-0.06, ax3.yaxis.label.get_position()[1])
 
-            llr  = self.results.llratio[idx, samp]
-            ###Need some plotting for all values of llr otherwise scale is set incorrectly...
+            llr = self.results.llratio[idx, samp]
+            llr_isnan = np.isnan(llr)
             llr = np.nan_to_num(llr)
 
-
             positive = llr > 0
-            P.plot(pos[positive], llr[positive], self.marker_char, markersize=self.marker_size,
+            P.plot(pos[positive & ~llr_isnan], llr[positive & ~llr_isnan], self.marker_char, markersize=self.marker_size,
                    markerfacecolor=self.col_llr_pos, markeredgecolor=self.col_llr_pos)
-
-            P.plot(pos[~positive], llr[~positive], self.marker_char, markersize=self.marker_size,
+            P.plot(pos[~positive & ~llr_isnan], llr[~positive & ~llr_isnan], self.marker_char, markersize=self.marker_size,
                    markerfacecolor=self.col_llr_neg, markeredgecolor=self.col_llr_neg)
+            # Need some plotting for all values of llr otherwise scale is set incorrectly
+            P.plot(pos[llr_isnan], llr[llr_isnan], visible=False)
             if samp == (nsamples - 1):
                 P.xlabel('genome position')
             P.ylabel('llratio')
             P.ylim([-100,100])
             self.__draw_segment_boundaries(joint_segments_starts, ax3)
             self.__draw_orig_segment_boundaries(orig_segments_starts, ax3)
-            ax3.axhline(0.1, 0, 1, color = self.col_llr_pos)
+            ax3.axhline(0, 0, 1, color = self.col_grey)
             pvalues = self.results.pvals[segidx,samp]
             pvalues_txt = pvalues.astype(str)
 
