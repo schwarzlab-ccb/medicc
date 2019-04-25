@@ -157,6 +157,7 @@ DEFAULT_DEPTH_SIGMAS = [0.07280109889280519,
 SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments", "probe_loc", "chrs", "orig_segments", "detrimental_gl_snps", "sample_names"])
 SeqSNPData = collections.namedtuple("SeqSNPData", ["logR","tot", "var", "BAF", "segments", "probe_loc", "chrs", "orig_segments","depth_sigmas", "detrimental_gl_snps", "sample_names"])
 BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals", "ubiq_loh_detrimental_snps", "ai_pvals", "adjusted_cn"])
+
 class SNPDataReader(object):
     """Reads the data for the BAF Phasing algorithm"""
     def __init__(self, baf_file, segment_file = None, delimiter=",", usingSequencingData = False,  depth_sigmas_file = None, germline_deleterious = False, orig_segments = None):
