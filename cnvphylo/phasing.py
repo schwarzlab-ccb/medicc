@@ -21,14 +21,14 @@ import scipy.stats as stats
 from . import CnvPhyloError
 
 
-
-
 NUMERICS = ['int16', 'int32', 'int64', 'float16', 'float32', 'float64']
 
 
-# These RMS are to be used in the generation of the distributions to which SNPs are assigned based on their respective read depths
-# These are calculated  by taking all the SNPs which are heterozygous in 2 to 40 patients from a TRACERx SNP panel based off 79 patients
-# Development of this is on hold for now and all depths are assigned the same sigma that was originally used.
+# These RMS are to be used in the generation of the distributions to which SNPs are
+# assigned based on their respective read depths. These are calculated by taking all the
+# SNPs which are heterozygous in 2 to 40 patients from a TRACERx SNP panel based off 79
+# patients. Development of this is on hold for now and all depths are assigned the same
+# sigma that was originally used.
 DEFAULT_DEPTHS = [50,
 100,
 150,
@@ -151,13 +151,19 @@ DEFAULT_DEPTH_SIGMAS = [0.07280109889280519,
 0.07280109889280519]
 
 
-SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments", "probe_loc", "chrs", "orig_segments", "detrimental_gl_snps", "sample_names"])
-SeqSNPData = collections.namedtuple("SeqSNPData", ["logR","tot", "var", "BAF", "segments", "probe_loc", "chrs", "orig_segments","depth_sigmas", "detrimental_gl_snps", "sample_names"])
-BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio", "joint_segments", "joint_major", "joint_minor", "reference", "pvals", "ubiq_loh_detrimental_snps", "ai_pvals", "adjusted_cn"])
+SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments", "probe_loc",
+    "chrs", "orig_segments", "detrimental_gl_snps", "sample_names", "purity"])
+SeqSNPData = collections.namedtuple("SeqSNPData", ["logR", "tot", "var", "BAF",
+    "segments", "probe_loc", "chrs", "orig_segments", "depth_sigmas",
+    "detrimental_gl_snps", "sample_names", "purity"])
+BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio",
+    "joint_segments", "joint_major", "joint_minor", "reference", "pvals",
+    "ubiq_loh_detrimental_snps", "ai_pvals", "adjusted_cn"])
+
 
 class SNPDataReader(object):
     """Reads the data for the BAF Phasing algorithm"""
-    def __init__(self, baf_file, segment_file = None, delimiter=",", usingSequencingData = False,  depth_sigmas_file = None, germline_deleterious = False, orig_segments = None):
+    def __init__(self, baf_file, segment_file = None, purity_file=None, delimiter=",", usingSequencingData = False,  depth_sigmas_file = None, germline_deleterious = False, orig_segments = None):
         if not os.path.exists(baf_file):
             raise PhasingError("BAF file does not exist!")
 
@@ -171,6 +177,8 @@ class SNPDataReader(object):
         self.depth_sigmas_file = depth_sigmas_file
         self.germline_deleterious = germline_deleterious
         self.orig_segments = orig_segments
+        self.purity_file = purity_file
+        self.sample_to_id = None
 
         if(self.usingSequencingData):
             if depth_sigmas_file is None:
@@ -181,11 +189,8 @@ class SNPDataReader(object):
 
 
 
-    #Pass the information of whether sequencing data
     def read(self):
         """Reads the data"""
-        print("Reading data")
-        ## read BAF data
 
         data = pd.read_csv(self.baf_file, delimiter=self.delimiter, index_col=0)
         data.rename(columns = dict(zip(data.columns[0:2], ["chr","position"])), inplace = True) ## rename just in case
@@ -207,51 +212,48 @@ class SNPDataReader(object):
             print("germline_deleterious!")
             detrimental_gl_snps = data[["Scaled_CADD_score"]]
             detrimental_gl_snps.is_copy = False
-            data.drop(["Scaled_CADD_score"], axis=1, inplace = True)
+            data.drop(["Scaled_CADD_score"], axis=1, inplace=True)
         else:
             print("non germline_deleterious")
             detrimental_gl_snps = None
-        #Drop the germline snps column regardless of whether the germline deleterious snp flag was passed
-        data.drop(["ref"], axis=1, inplace = True)
-        data.drop(["alt"], axis=1, inplace = True)
-
-        #data.drop(["Scaled_CADD_score"], axis=1, inplace = True)
+        # Drop the germline snps column regardless of whether the germline deleterious
+        # snp flag was passed
+        data.drop(["ref"], axis=1, inplace=True)
+        data.drop(["alt"], axis=1, inplace=True)
 
         if self.usingSequencingData:
             print("usingSequencingData")
-            #raw_input(data)
-            nsamples = data.shape[1] / 4 #OJO integer division, do % 4 == 0
+            nsamples = data.shape[1] / 4  # OJO integer division, do % 4 == 0
             if not nsamples % 1 == 0:
                 print("Wrong number of columns in BAF file")
                 raise PhasingError("Wrong number of columns in BAF file")
             else:
-                nsamples = int(nsamples) #OJO why casting as an int?
+                nsamples = int(nsamples)  # OJO why casting as an int?
 
-            logridx = np.arange(0, 4*nsamples, 4, dtype=int) #OJO may have too many, check
-            totidx =  np.arange(1, 4*nsamples, 4, dtype=int)
-            varidx = np.arange(2, 4*nsamples, 4, dtype=int)
-            bafidx = np.arange(3, 4*nsamples, 4, dtype=int)
+            logridx = np.arange(0, 4 * nsamples, 4, dtype=int)  # OJO may have too many, check
+            totidx = np.arange(1, 4 * nsamples, 4, dtype=int)
+            varidx = np.arange(2, 4 * nsamples, 4, dtype=int)
+            bafidx = np.arange(3, 4 * nsamples, 4, dtype=int)
             logR_data = data.iloc[:, logridx].values
             tot_data = data.iloc[:, totidx].values
-            var_data =  data.iloc[:, varidx].values
+            var_data = data.iloc[:, varidx].values
             BAF_data = data.iloc[:, bafidx].values
-            #Create the depth sigmas information
+            # Create the depth sigmas information
             if self.depth_sigmas_file is not None:
                 depth_sigmas_data = pd.read_csv(self.depth_sigmas_file, delimiter=self.delimiter, index_col=False)
                 depth_sigmas = zip(depth_sigmas_data[["upper_limit"]].values.flatten(), depth_sigmas_data[["sigma"]].values.flatten())
             else:
                 depth_sigmas = zip(DEFAULT_DEPTHS, DEFAULT_DEPTH_SIGMAS)
 
-            ###Now add final tuple to list of tuples which has inf as upper limit to cover all cases.
+            # Now add final tuple to list of tuples which has inf as upper limit to
+            # cover all cases.
             last_tuple = depth_sigmas.pop((len(depth_sigmas) - 1))
             last_last_tuple = (float("inf"), last_tuple[1])
             depth_sigmas.append(last_tuple)
             depth_sigmas.append(last_last_tuple)
             sample_names = map(str, range(nsamples))
-
-
         else:
-            ## determine nsamples
+            # determine nsamples
             nsamples = data.shape[1] / 2
             print("Not usingSequencingData")
             if not nsamples % 1 == 0:
@@ -260,15 +262,16 @@ class SNPDataReader(object):
             else:
                 nsamples = int(nsamples)
 
-            ## separate BAF and logR data
-            logridx = np.arange(0, 2*nsamples, 2, dtype=int)
-            bafidx = np.arange(1, 2*nsamples, 2, dtype=int)
+            # separate BAF and logR data
+            logridx = np.arange(0, 2 * nsamples, 2, dtype=int)
+            bafidx = np.arange(1, 2 * nsamples, 2, dtype=int)
 
             logR_data = data.iloc[:, logridx].values
             BAF_data = data.iloc[:, bafidx].values
             uniq_cols = data.iloc[:, logridx].columns.values
             sample_names = [col.replace('_LogR', '') for col in uniq_cols]
 
+        self.sample_to_id = dict(zip(sample_names, range(0, len(sample_names))))
 
         ## annotate CN probes
         cnprobes = (BAF_data[:,0] > 1) | (np.isnan(BAF_data[:,0])) ## cnprobes have BAF
@@ -308,36 +311,42 @@ class SNPDataReader(object):
             seg_chrs = segments["chr"].unique()
             common_chrs = np.intersect1d(seg_chrs, chrs)
             if not all(np.in1d(chrs, common_chrs)):
-                #logging.warn("Chromosomes not the same in segment file and data file, using common chromosomes only!")
                 print("Chromosomes not the same in segment file and data file, using common chromosomes only!")
                 chrs = common_chrs
                 nchr = len(common_chrs)
 
-            #Make original segments dataframe. Has to be 4 columns as uneven numbers of segments
+            # Make original segments dataframe. Has to be 4 columns as uneven numbers of segments
             orig_segments = pd.read_csv(self.segment_file, delimiter=self.delimiter)
             orig_segments.drop('nMajor', axis=1, inplace=True)
             orig_segments.drop('nMinor', axis=1, inplace=True)
-            orig_segments["sample"] = orig_segments["sample"].map(sample_dict) ## remove sample name and replace with id
+            # remove sample name and replace with id
+            orig_segments["sample"] = orig_segments["sample"].map(sample_dict)
 
             print("Finished reading in seg data")
 
+        purity = None
+        if not self.purity_file is None:
+            purity_data = pd.read_csv(self.purity_file, delimiter=self.delimiter)
+            purity = dict(zip(map(self.sample_to_id.get, purity_data["sample"].values), purity_data.purity))
+            # Could also keep the ploidy information since it's in the same file
+
         if self.usingSequencingData:
-            return SeqSNPData(logR_data, tot_data, var_data, BAF_data, segments, probe_locations, chrs, orig_segments, depth_sigmas, detrimental_gl_snps, sample_names)
+            return SeqSNPData(logR_data, tot_data, var_data, BAF_data, segments,
+                    probe_locations, chrs, orig_segments, depth_sigmas,
+                    detrimental_gl_snps, sample_names, purity)
         else:
-            return SNPData(logR_data, BAF_data, segments, probe_locations, chrs, orig_segments, detrimental_gl_snps, sample_names)
+            return SNPData(logR_data, BAF_data, segments, probe_locations, chrs,
+                    orig_segments, detrimental_gl_snps, sample_names, purity)
 
 
 class BAFPhasing(object):
     """Phases CNs and creates FASTA file"""
-    def __init__(self, data, usingSequencingData=False, germline_deleterious = False, output_dir = None, purity_file=None, delimiter="\t"):
-        #if not isinstance(data, SNPData):
-        #    raise PhasingError("data must be of type SNPData, is of type:" + str(type(data)))
+    def __init__(self, data, usingSequencingData=False, germline_deleterious=False, output_dir=None, delimiter="\t"):
 
         self.data = data
         self.usingSequencingData = usingSequencingData
         self.germline_deleterious = germline_deleterious
         self.output_dir = output_dir
-        self.purity_file = purity_file
         self.delimiter = delimiter
 
     def phase(self):
@@ -352,10 +361,6 @@ class BAFPhasing(object):
         """public consensus phasing method"""
         joint_segments, joint_major, joint_minor = self.__join_segments()
         self.__consensus_phase(joint_segments, joint_major, joint_minor, self.output_dir)
-
-    def __consensus_phase(self):
-        """private consensus phasing method"""
-        pass
 
     def __join_segments(self, cutoff_quantile=0.05):
 
@@ -411,32 +416,45 @@ class BAFPhasing(object):
         #Finding these a second time caused a bug and has been commented out 20170626
         # __find_end_indices_and_positions()
 
-        ## build cn states for joint segments
+        # build cn states for joint segments
         joint_major = np.zeros((njoint_segments, nsamples), dtype=int)
         joint_minor = np.zeros((njoint_segments, nsamples), dtype=int)
 
         for samp in range(nsamples):
-            S = segments.ix[segments["sample"]==samp,]
+            S = segments.ix[segments["sample"] == samp, ]
             for seg in range(njoint_segments):
                 segfrom = joint_segments.ix[seg, "startidx"]
                 segto = joint_segments.ix[seg, "endidx"]
                 intersect_from = np.maximum(S["startidx"], segfrom)
                 intersect_to = np.minimum(S["endidx"], segto)
                 intersect_length = intersect_to - intersect_from
-                #Error condition, should always be greater than zero..
-                intersect_length[intersect_length<0] = 0
+                # Error condition, should always be greater than zero..
+                intersect_length[intersect_length < 0] = 0
                 if (intersect_length.sum() > 0):
                     intersect_avg_major = np.sum(S["nmajor"] * intersect_length) / intersect_length.sum()
                     intersect_avg_minor = np.sum(S["nminor"] * intersect_length) / intersect_length.sum()
                     joint_major[seg, samp] = int(np.round(intersect_avg_major))
                     joint_minor[seg, samp] = int(np.round(intersect_avg_minor))
                 else:
-                    #print("No overlapping segments (%d:%d)" % (segfrom, segto))
-                    print(joint_segments.ix[seg,:])
-
+                    # print("No overlapping segments (%d:%d)" % (segfrom, segto))
+                    print(joint_segments.ix[seg, :])
 
         return (joint_segments, joint_major, joint_minor)
 
+    def __all_cn_states(self, max_cn):
+        """Return a list of all possible copy number pairs for a given maximum total
+        copy number.
+
+        """
+        cn_states = []
+        for total in range(1, max_cn + 1):
+            for minor in range(0, total // 2 + 1):
+                cn_states.append([total - minor, minor])
+        return cn_states
+
+    def __purity_adjusted_baf(self, major, minor, purity):
+        """Calculate the theoretical BAF given a certain level of purity"""
+        return ((purity * major) + (1 - purity)) / (purity * (major + minor) + (1 - purity) * 2)
 
     def __phase(self, joint_segments, joint_major, joint_minor):
         """annotates the data with theoretical BAF frequencies and likelihoods"""
@@ -455,63 +473,63 @@ class BAFPhasing(object):
         if self.usingSequencingData:
             depth_sigmas = self.data.depth_sigmas
 
-        ## public probe x sample annotations (one per probe and sample):
-        bafmax = np.ones((nprobes, nsamples), dtype=int) * -1 ## ml state of the baf, defaults to -1
-        bafposll = np.zeros((nprobes, nsamples), dtype=float) ## llh of being in state 3 (+)
-        bafnegll = np.zeros((nprobes, nsamples), dtype=float) ## llh of being in state 1 (-)
-        bafs_used= np.zeros((nprobes, nsamples), dtype=float)
+        # public probe x sample annotations (one per probe and sample):
+        bafmax = np.ones((nprobes, nsamples), dtype=int) * -1  # ml state of the baf, defaults to -1
+        bafposll = np.zeros((nprobes, nsamples), dtype=float)  # llh of being in state 3 (+)
+        bafnegll = np.zeros((nprobes, nsamples), dtype=float)  # llh of being in state 1 (-)
+        bafs_used = np.zeros((nprobes, nsamples), dtype=float)
         llratio = np.empty((nprobes, nsamples), dtype=float)
-        llratio[:] = np.nan # Default to nan, which will be the value when there is no reference
+        llratio[:] = np.nan  # Default to nan, which will be the value when there is no reference
         # P-value of allelic imbalance, using phasing
         ai_pvals = np.ones((nsegments, nsamples), dtype=float)
 
         # Adjusted CN based on phasing results. Default to -1 if CN is not
         # adjusted.
-        #adjusted_cn = collections.namedtuple("adjusted_cn", ["joint_major", "joint_minor", "joint_total"])
         adjusted_cn = {}
         cn_empty = np.ones(joint_total.shape, dtype=int) * -1
         adjusted_cn["joint_total"] = cn_empty.copy()
         adjusted_cn["joint_major"] = cn_empty.copy()
         adjusted_cn["joint_minor"] = cn_empty.copy()
 
-        ## public segment x sample annotations (one per segment and sample):
+        # public segment x sample annotations (one per segment and sample):
         pvals = np.ones((nsegments, nsamples), dtype=float)
 
-        ## public segment annotations (one per segment):
-        reference = np.ones(nsegments, dtype=int) * -1 ## sample idx acting as reference
-        #So here for each chromosome we need to set it according
+        # public segment annotations (one per segment):
+        reference = np.ones(nsegments, dtype=int) * -1  # sample idx acting as reference
+        # So here for each chromosome we need to set it according
         ref_segments = segments
 
         ref_segments['segsize'] = ref_segments['endpos'] - ref_segments['startpos']
         ref_segments['tot_probes'] = ref_segments['endidx'] - ref_segments['startidx']
         ref_segments = ref_segments.reset_index(drop=True)
 
-        allelic_imbalance = (joint_major[:,] != joint_minor[:,]) ## informative
+        allelic_imbalance = (joint_major[:, ] != joint_minor[:, ])  # informative
         ai_df = pd.DataFrame(allelic_imbalance)
-        ai_df = pd.concat([ai_df,ref_segments], axis=1)
-        #We want to group the data frame by chromosomes
+        ai_df = pd.concat([ai_df, ref_segments], axis=1)
+        # We want to group the data frame by chromosomes
         grouped_ai_df = ai_df.groupby(['chr'])
-        #function to apply to new dataframe
-        #Returns a list with the optimum sample for that chrom repeated as many times as there are rows for that chrom
+
+        # function to apply to new dataframe
         def __get_reg_w_largest_size_ai(ai_df, region_list):
+            """Returns a list with the optimum sample for that chrom repeated as many
+            times as there are rows for that chrom
+            """
             region_list_results = [0] * len(region_list)
             for x in region_list:
                 region_list_results[x] = ai_df.loc[ai_df[region_list[x]], 'segsize'].sum()
             top_regions = np.argsort(np.array(region_list_results))[::-1]
+
             def __get_top_applicable_reg(ai_df_row, top_regions):
-                print_flag = False
-                if ai_df_row.loc['chr'] == 44:
-                    print_flag=True
                 for region in top_regions:
                     if ai_df_row.loc[region]:
-                        return(region)
-                return(-1)
-            top_applicable_regs = ai_df.apply(__get_top_applicable_reg, axis = 1, top_regions=top_regions)
-            return(top_applicable_regs)
+                        return region
+                return -1
+            top_applicable_regs = ai_df.apply(__get_top_applicable_reg, axis=1, top_regions=top_regions)
+            return top_applicable_regs
 
-        #Get a list containing all the regions to pass to applied function
+        # Get a list containing all the regions to pass to applied function
         region_list = range(0, nsamples)
-        #Get optimum sample for phasing by chromsome
+        # Get optimum sample for phasing by chromsome
         optimum_ai_reg_lists = grouped_ai_df.apply(__get_reg_w_largest_size_ai, region_list=region_list)
         ai_ref_by_chrom = optimum_ai_reg_lists.values
         ai_ref_by_chrom_nd_flattened = ai_ref_by_chrom.flatten()
@@ -519,11 +537,8 @@ class BAFPhasing(object):
         ai_ref_by_chrom_list_flat_nd_array = np.array(ai_ref_by_chrom_list, dtype=np.int64)
         ref_segments['top_ai_size_regs'] = ai_ref_by_chrom_list_flat_nd_array
 
-
-
-
-        #Should never fail as the last tuple limit is inf...
-        #Required to accept second argument of axis but this isn't used by the function
+        # Should never fail as the last tuple limit is inf...
+        # Required to accept second argument of axis but this isn't used by the function
         def read_depth_to_sigma(depth, axis):
             """Takes depth and tuple list of depths and sigmas and returns appropriate sigma"""
             for depth_tuple in depth_sigmas:
@@ -531,34 +546,7 @@ class BAFPhasing(object):
                     return depth_tuple[1]
         vecfunc_read_depth_to_sigma = np.vectorize(read_depth_to_sigma)
 
-        ###Here we would just reorder the samples by
-        ###e.g. instead of 0,1,2 we would get 1,2,0 thus the reference will be set in order of purity.
-        #####
-
         sample_list = range(nsamples)
-        # if self.purity_file != None:
-        #     raw_input("HERE")
-        #     purities = pd.read_csv(self.purity_file, delimiter=self.delimiter, index_col=0)
-        #     raw_input(purities['purity'].values)
-        #     raw_input(np.argsort(purities['purity'].values))
-        #     least_to_most = np.argsort(purities['purity'].values)
-        #     most_to_least = least_to_most[::-1]
-        #     raw_input(most_to_least)
-        #     sample_list = most_to_least
-        #     raw_input(purities)
-
-        #print("PURITY")
-        #raw_input(purities['purity'].values)
-        #y = np.argsort(purities['purity'].values)
-        #rev_y = y[::-1]
-        #raw_input(rev_y)
-        #print("PLOIDY")
-        #raw_input(purities['ploidy'].values)
-        #x = np.argsort(purities['ploidy'].values)
-        #rev_x = x[::-1]
-        #raw_input(rev_x)
-        #print("CHOSEN")
-        #raw_input(sample_list)
         chrom_segs = segments["chr"].values
         count = 1
         for samp in sample_list:
@@ -601,9 +589,10 @@ class BAFPhasing(object):
                 baf_tmp = baf.copy()
                 # Mirror the "positive" BAFs around 0.5
                 baf_tmp[negative] = ((baf_tmp[negative] - 0.5) * -1) + 0.5
-                bt = np.nanmean(baf_tmp[~cnmask])
-                if bt < 0.5:
-                    bt = ((bt - 0.5) * -1) + 0.5
+                # Empirical BAF
+                baf_emp = np.nanmean(baf_tmp[~cnmask])
+                if baf_emp < 0.5:
+                    baf_emp = ((baf_emp - 0.5) * -1) + 0.5
 
                 baf_pos = baf[positive & ~cnmask]
                 baf_neg = baf[negative & ~cnmask]
@@ -613,41 +602,56 @@ class BAFPhasing(object):
                 t, p = scipy.stats.ttest_ind(baf_pos, baf_neg)
                 if np.isnan(p):
                     p = 1
-
-                # Adjust the CN using phasing information
-                ai_threshold_balance = 0.001
-                ai_threshold_nobalance = 0.05
-                # If balanced regions shows AI, then it should be unbalanced
-                if balanced[seg] and (p < ai_threshold_balance):
-                    if np.nanmean(baf_pos) > 0.5:
-                        adjusted_cn["joint_minor"][seg,samp] = joint_minor[seg,samp]
-                        adjusted_cn["joint_major"][seg,samp] = joint_major[seg,samp] + 1
-                    else:
-                        adjusted_cn["joint_minor"][seg,samp] = joint_minor[seg,samp] + 1
-                        adjusted_cn["joint_major"][seg,samp] = joint_major[seg,samp]
-                    adjusted_cn["joint_total"][seg,samp] = joint_total[seg,samp] + 1
-                # If unbalanced region does not show AI, it should be balanced
-                elif ~balanced[seg] and (p > ai_threshold_nobalance):
-                    adjusted_cn["joint_minor"][seg,samp] = joint_minor[seg,samp]
-                    adjusted_cn["joint_major"][seg,samp] = joint_minor[seg,samp]
-                    adjusted_cn["joint_total"][seg,samp] = joint_minor[seg,samp] + joint_major[seg,samp]
-
                 # We don't want to indicate AI in the reference, because it
                 # will always be imbalanced
                 if ref == samp:
                     p = 1
                 ai_pvals[seg, samp] = p
 
-                baf = baf.reshape(-1, 1).repeat(5, axis=1)
+                # Find most likely CN state given the sample purity and empirical BAF
+                # Set relative to the max across all samples?
+                max_cn = np.max(joint_total[seg,:]) + 1
+                # or just fix a single value?
+                # max_cn = 10
+                all_cn_states = self.__all_cn_states(max_cn)
+                all_theo_bafs = []
+                for cn_state in all_cn_states:
+                    all_theo_bafs.append(self.__purity_adjusted_baf(cn_state[0], cn_state[1], self.data.purity[samp]))
+                closest_baf = np.argmin(np.absolute(all_theo_bafs - baf_emp))
+                changed = all_cn_states[closest_baf][0] != joint_major[seg, samp] or all_cn_states[closest_baf][1] != joint_minor[seg, samp]
+                #print "Empirical BAF:", round(baf_emp, 3), "\tPurity:", \
+                #    self.data.purity[samp], "\tClosest theoretical BAF:", \
+                #    round(all_theo_bafs[closest_baf], 3), "\tCN state for this BAF [maj, min]:", \
+                #    all_cn_states[closest_baf], "\tASCAT state [maj, min]: [", \
+                #    joint_major[seg, samp], joint_minor[seg,samp], "]",
 
-                #if joint_major[seg,samp] < joint_minor[seg,samp] or adjusted_cn["joint_major"][seg,samp] < adjusted_cn["joint_minor"][seg,samp]:
-                #    bt = 1 - bt
+                # Adjust copy number state:
+                ai_pval_threshold = 0.001
+                # If ASCAT says it's balanced, but our AI p-value is low and our suggest
+                # copy number state is not balanced, change to suggested:
+                # or
+                # If ASCAT says it's not balanced, but our AI p-value is high and our suggest
+                # copy number state is balanced, change to suggested:
+                # or
+                # If ASCAT says it's not balanced, but our AI p-value is high and our suggest
+                # copy number state is balanced, change to suggested:
+                if ((balanced[seg] and p < ai_pval_threshold and all_cn_states[closest_baf][0] != all_cn_states[closest_baf][1]) or
+                    (~balanced[seg] and p > ai_pval_threshold and all_cn_states[closest_baf][0] == all_cn_states[closest_baf][1]) or
+                    (~balanced[seg] and p < ai_pval_threshold and all_cn_states[closest_baf][0] != all_cn_states[closest_baf][1])):
+                    adjusted_cn["joint_major"][seg, samp] = all_cn_states[closest_baf][0]
+                    adjusted_cn["joint_minor"][seg, samp] = all_cn_states[closest_baf][1]
+                    adjusted_cn["joint_total"][seg, samp] = all_cn_states[closest_baf][0] + all_cn_states[closest_baf][1]
+                    print "***"
+                else:
+                    print ""
+
+                baf = baf.reshape(-1, 1).repeat(5, axis=1)
 
                 mu = np.zeros((seglen[seg], 5))
                 mu[:, 0] = 0.0
-                mu[:, 1] = 1.0 - bt
+                mu[:, 1] = 1.0 - baf_emp
                 mu[:, 2] = 0.5 if balanced[seg] else np.nan
-                mu[:, 3] = bt
+                mu[:, 3] = baf_emp
                 mu[:, 4] = 1.0
 
                 if self.usingSequencingData:
@@ -752,7 +756,6 @@ class BAFPhasing(object):
 
         return BAFPhasingResult(bafmax, llratio, joint_segments, joint_major, joint_minor, reference, pvals, ubiq_loh_detrimental_snps, ai_pvals, adjusted_cn)
 
-
     def __consensus_phase(self, joint_segments, joint_major, joint_minor, output_dir):
         """annotates the data with theoretical BAF frequencies and likelihoods"""
         nprobes, nsamples = self.data.BAF.shape
@@ -765,9 +768,9 @@ class BAFPhasing(object):
 
         last_probe = segments.ix[nsegments - 1, "endidx"]
 
-        probe_loc = probe_loc.iloc[range(first_probe, last_probe +1 )]
+        probe_loc = probe_loc.iloc[range(first_probe, last_probe + 1)]
 
-        BAF_data = self.data.BAF[range(first_probe, last_probe +1 ), :]
+        BAF_data = self.data.BAF[range(first_probe, last_probe + 1), :]
         nprobes, nsamples = BAF_data.shape
 
         counter = 1
@@ -779,9 +782,9 @@ class BAFPhasing(object):
             probes_in_seg = range(segments.ix[seg,"startidx"] , (segments.ix[seg,"endidx"] + 1) )
             probes_in_segments = probes_in_segments + probes_in_seg
 
-        seg_entries =  [counter] * number_probes
+        seg_entries = [counter] * number_probes
         consensus_segs = consensus_segs + seg_entries
-        counter +=1
+        counter += 1
 
         missing_probes = set(consensus_segs) - set(probes_in_segments)
 
@@ -791,10 +794,9 @@ class BAFPhasing(object):
         can_phase = np.zeros(nsegments, dtype=int)
         all_genome_zvals = np.zeros(shape=nprobes, dtype=int)
         for samp in range(nsamples):
-            loh = (joint_minor[:,samp]==0) ## LOH
-            balanced = (joint_major[:,samp] == joint_minor[:,samp]) ## informative
-            balanced[loh] = False ## for the 0-0 case
-
+            loh = (joint_minor[:, samp] == 0)  # LOH
+            balanced = (joint_major[:, samp] == joint_minor[:, samp])  # informative
+            balanced[loh] = False  # for the 0-0 case
 
             allelic_imbalance = np.invert(balanced)
             can_phase = np.logical_or(can_phase, allelic_imbalance)
@@ -891,14 +893,9 @@ class BAFPhasing(object):
         probe_loc["consensus_seg"] = consensus_segs
 
         probe_loc["zvals"] = all_genome_zvals
-        #probe_loc.to_csv(output_dir + "/snps_with_phasing.txt", sep='\t')
+        # probe_loc.to_csv(output_dir + "/snps_with_phasing.txt", sep='\t')
         tx_patient = os.path.basename(output_dir)
-        probe_loc.to_csv(output_dir + "/" +"consensus_phasing/" + tx_patient + "_consensus_phased_snps.txt", sep='\t')
-
-
-
-
-
+        probe_loc.to_csv(output_dir + "/" + "consensus_phasing/" + tx_patient + "_consensus_phased_snps.txt", sep='\t')
 
     def __truncnormlogpdf(self, x, mu, s, a, b):
         """truncated normal log pdf"""
@@ -910,9 +907,10 @@ class BAFPhasing(object):
         beta_cdf = sp.stats.norm.cdf(beta, 0, 1)
         xi_lpdf = sp.stats.norm.logpdf(xi, 0, 1)
 
-        p = xi_lpdf - np.log(beta_cdf - alpha_cdf) - np.log(s);
+        p = xi_lpdf - np.log(beta_cdf - alpha_cdf) - np.log(s)
 
         return p
+
 
 class BAFPhasingPlot(object):
     CSCHEME_PAIRED = np.array([
@@ -1049,6 +1047,11 @@ class BAFPhasingPlot(object):
 
                 # Plot the mean logr for the segment
                 P.plot([seg_from_pos, seg_to_pos], [segmean, segmean] , '-', color=self.col_lowess)
+
+                #total = str(self.results.joint_total[segidx[seg], samp])
+		# append the adjusted CN if we have picked one
+                if self.results.adjusted_cn["joint_total"][segidx[seg],samp] >= 0:
+                    total_cn_txt[seg] += " (" + str(self.results.adjusted_cn["joint_total"][segidx[seg],samp]) + ")"
                 P.text(segcenter[seg], ax1.get_ylim()[1]*0.6, total_cn_txt[seg], horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
 
             self.__draw_segment_boundaries(joint_segments_starts, ax1)
@@ -1182,14 +1185,12 @@ class BAFPhasingPlot(object):
         else:
             P.show()
 
-
-
     def __suppress_tick_marks(self, ax):
         ax.set_tick_params(
-            which='both',      # both major and minor ticks are affected
-            bottom=False,      # ticks along the bottom edge are off
-            top=False,         # ticks along the top edge are off
-            labelbottom=False) # labels along the bottom edge are off
+            which='both',       # both major and minor ticks are affected
+            bottom=False,       # ticks along the bottom edge are off
+            top=False,          # ticks along the top edge are off
+            labelbottom=False)  # labels along the bottom edge are off
 
     def __draw_segment_boundaries(self, bounds, ax):
         for b in bounds:
@@ -1208,14 +1209,12 @@ class BAFPhasingWriter(object):
         self.germline_deleterious = germline_deleterious
         self.baf_file = baf_file
 
-
     def write_ubiq_loh_preserved_del_snps(self, outdir, basename, results, delim="\t"):
-        """Writes out deleterious SNPS which have been shown to be preserved (in the upper bands) of regions with ubiquitous LOH"""
-        #with open(os.path.join(outdir, basename + "_ubiq_LOH_preserved_del_SNPs.txt"), "w") as fd:
+        """Writes out deleterious SNPS which have been shown to be preserved (in the
+        upper bands) of regions with ubiquitous LOH
+        """
         filename=basename + "_ubiq_LOH_preserved_del_SNPs.txt"
         self.results.ubiq_loh_detrimental_snps.to_csv(os.path.join(outdir, filename), sep=delim, index=True)
-
-
 
     def write_chr_ref_sample(self, outdir, filename, delim="\t"):
         """Writes out the reference samused for eacn chromosome"""
@@ -1237,8 +1236,6 @@ class BAFPhasingWriter(object):
                 fd.write(" ".join(["chr_" + str(chr), fn_allele_A, fn_allele_B]))
                 fd.write("\n")
 
-
-
     def __write_segments(self, fn, data, add_diploid):
         with open(fn, "w") as fd:
             nsegments, nsamples = data.shape
@@ -1249,27 +1246,23 @@ class BAFPhasingWriter(object):
             for samp in range(nsamples):
                 cns = np.fmin(self.maxcn, data[:, samp])
                 textcns = "".join(cns.astype(str))
-                #fd.write(">sample_" + str(samp+1) + "\n")
                 fd.write(">" + self.data.sample_names[samp] + "\n")
                 fd.write(textcns + "\n")
-
 
     def write_plot_data_csv(self, outdir, delim="\t"):
         """Output all of the data necessary to produce a plot similar to the
         one made by this script's BAFPhasingPlot::plot() method
         """
-        pd.DataFrame(self.data.sample_names).to_csv(os.path.join(outdir, "sample-names.csv"), sep=delim, index=False)
-        pd.DataFrame(self.data.BAF).to_csv(os.path.join(outdir, "baf.csv"), sep=delim, index=False)
-        pd.DataFrame(self.data.logR).to_csv(os.path.join(outdir, "logr.csv"), sep=delim, index=False)
-
-        pd.DataFrame(self.results.llratio).to_csv(os.path.join(outdir, "plot-llratio.csv"), sep=delim, index=False)
-        pd.DataFrame(self.results.pvals).to_csv(os.path.join(outdir, "pvals.csv"), sep=delim, index=False)
-        pd.DataFrame(self.results.bafstate).to_csv(os.path.join(outdir, "bafstate.csv"), sep=delim, index=False)
-        pd.DataFrame(self.results.reference).to_csv(os.path.join(outdir, "reference.csv"), sep=delim, index=False)
-        pd.DataFrame(self.results.joint_minor).to_csv(os.path.join(outdir, "joint-minor.csv"), sep=delim, index=False)
-        pd.DataFrame(self.results.joint_major).to_csv(os.path.join(outdir, "joint-major.csv"), sep=delim, index=False)
-        pd.DataFrame(self.results.joint_segments).to_csv(os.path.join(outdir, "joint-segments.csv"), sep=delim, index=False)
-
+        pd.DataFrame(self.data.sample_names).to_csv(os.path.join(outdir, "sample-names.tsv"), sep=delim, index=False)
+        pd.DataFrame(self.data.BAF).to_csv(os.path.join(outdir, "baf.tsv.gz"), sep=delim, index=False)
+        pd.DataFrame(self.data.logR).to_csv(os.path.join(outdir, "logr.tsv.gz"), sep=delim, index=False)
+        pd.DataFrame(self.results.llratio).to_csv(os.path.join(outdir, "plot-llratio.tsv.gz"), sep=delim, index=False)
+        pd.DataFrame(self.results.pvals).to_csv(os.path.join(outdir, "pvals.tsv"), sep=delim, index=False)
+        pd.DataFrame(self.results.bafstate).to_csv(os.path.join(outdir, "bafstate.tsv.gz"), sep=delim, index=False)
+        pd.DataFrame(self.results.reference).to_csv(os.path.join(outdir, "reference.tsv"), sep=delim, index=False)
+        pd.DataFrame(self.results.joint_minor).to_csv(os.path.join(outdir, "joint-minor.tsv"), sep=delim, index=False)
+        pd.DataFrame(self.results.joint_major).to_csv(os.path.join(outdir, "joint-major.tsv"), sep=delim, index=False)
+        pd.DataFrame(self.results.joint_segments).to_csv(os.path.join(outdir, "joint-segments.tsv"), sep=delim, index=False)
 
     def write_segments_csv(self, outdir, filename, delim="\t"):
         S = self.results.joint_segments
@@ -1309,7 +1302,6 @@ class BAFPhasingWriter(object):
                     AB_final = AB_final.append(pd.DataFrame(data = ABreg), ignore_index=True)
 
             AB_final.to_csv(os.path.join(outdir, filename), sep=delim, index=False)
-
 
 
 class PhasingError(CnvPhyloError):
