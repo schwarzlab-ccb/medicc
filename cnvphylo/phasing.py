@@ -550,10 +550,10 @@ class BAFPhasing(object):
         chrom_segs = segments["chr"].values
         count = 1
         for samp in sample_list:
-            balanced = (joint_major[:,samp] == joint_minor[:,samp]) ## informative
-            ## internal segment annotations (one per segment):
-            loh = (joint_minor[:,samp] == 0) ## LOH
-            balanced[loh] = False ## for the 0-0 case
+            balanced = (joint_major[:,samp] == joint_minor[:,samp])  # informative
+            # internal segment annotations (one per segment):
+            loh = (joint_minor[:,samp] == 0)  # LOH
+            balanced[loh] = False  # for the 0-0 case
 
             # avoid divide by zero
             joint_zero = joint_total[:,samp] == 0
@@ -564,9 +564,8 @@ class BAFPhasing(object):
                 reference[seg] = ai_ref_by_chrom_list_flat_nd_array[seg]
 
             for seg in range(nsegments):
-
-                ## compute BAF log likelihood
-                seg_start = segments.ix[seg,"startidx"]
+                # compute BAF log likelihood
+                seg_start = segments.ix[seg, "startidx"]
                 seg_end = segments.ix[seg, "endidx"]
                 baf = self.data.BAF[seg_start:(seg_end+1), samp]
 
@@ -583,6 +582,7 @@ class BAFPhasing(object):
                 if ref < 0:
                     continue
                 baf_ref = self.data.BAF[seg_start:(seg_end+1), ref]
+                # baf_mean = np.nanmean(baf_ref)
                 positive = baf_ref > 0.5
                 negative = baf_ref < 0.5
 
@@ -627,13 +627,13 @@ class BAFPhasing(object):
 
                 # Adjust copy number state:
                 ai_pval_threshold = 0.001
-                # If ASCAT says it's balanced, but our AI p-value is low and our suggest
+                # If ASCAT says it's balanced, but our AI p-value is low and our suggested
                 # copy number state is not balanced, change to suggested:
                 # or
-                # If ASCAT says it's not balanced, but our AI p-value is high and our suggest
+                # If ASCAT says it's not balanced, but our AI p-value is high and our suggested
                 # copy number state is balanced, change to suggested:
                 # or
-                # If ASCAT says it's not balanced, but our AI p-value is high and our suggest
+                # If ASCAT says it's not balanced, but our AI p-value is high and our suggested
                 # copy number state is balanced, change to suggested:
                 if ((balanced[seg] and p < ai_pval_threshold and all_cn_states[closest_baf][0] != all_cn_states[closest_baf][1]) or
                     (~balanced[seg] and p > ai_pval_threshold and all_cn_states[closest_baf][0] == all_cn_states[closest_baf][1]) or
