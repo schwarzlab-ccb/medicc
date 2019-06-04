@@ -58,6 +58,10 @@ def main():
                           help="Whether to use column indicating potentially deleterious snps in logr_baf_file")
     parser.add_option("-p", "--purity-file", dest="purity_file", type="str", action="store", default=None,
                           help="Gives a file containing all the purities related to the samples. If given the purities will determine what is reference")
+    parser.add_option("--allelic-depth-tumor", dest="allelic_depth_tumor_file", type="str", action="store", default=None,
+                          help="File containing raw read counts of ref and alt alleles in the tumor samples")
+    parser.add_option("--allelic-depth-normal", dest="allelic_depth_normal_file", type="str", action="store", default=None,
+                          help="File containing raw read counts of ref and alt alleles in the normal samples")
 
     (options, args) = parser.parse_args()
 

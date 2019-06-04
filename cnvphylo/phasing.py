@@ -163,7 +163,16 @@ BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llra
 
 class SNPDataReader(object):
     """Reads the data for the BAF Phasing algorithm"""
-    def __init__(self, baf_file, segment_file = None, purity_file=None, delimiter=",", usingSequencingData = False,  depth_sigmas_file = None, germline_deleterious = False, orig_segments = None):
+    def __init__(self,
+                 baf_file,
+                 segment_file=None,
+                 purity_file=None,
+                 delimiter=",",
+                 usingSequencingData=False,
+                 depth_sigmas_file=None,
+                 germline_deleterious=False,
+                 orig_segments=None):
+
         if not os.path.exists(baf_file):
             raise PhasingError("BAF file does not exist!")
 
@@ -537,6 +546,37 @@ class BAFPhasing(object):
         ai_ref_by_chrom_list_flat_nd_array = np.array(ai_ref_by_chrom_list, dtype=np.int64)
         ref_segments['top_ai_size_regs'] = ai_ref_by_chrom_list_flat_nd_array
 
+        # Log-likelihood of different CN states
+        def cnll(a, d, s, st, dt, delta, n, ploidy=2, maxm=4, prior_a=1, prior_d=1):
+            prior = np.ones((maxm, maxm))
+            prior[prior_a-1, prior_d - prior_a - 1] += 1
+            prior = prior/prior.sum()
+            logprior = np.log(prior)
+            P = np.zeros((maxm, maxm))
+            for m in range(1, maxm+1):
+                for l in range(1, maxm+1):
+                    t = m + l
+                    phi = (delta * m + (1-delta)) / (delta * t + (1-delta)*2)
+                    lam = (delta * t * (2/ploidy) + (1-delta)*2) * dt * s / (2*st)
+                    P[m-1, l-1] = stats.binom.logpmf(a, d, phi) + stats.poisson.logpmf(d, lam) + logprior[m-1, l-1]
+            return P
+
+        # Test the above function
+        # a = 17 ## reads haplotype 1 (or major) in tumour in region j
+        # d = 75 ## total reads in tumour in region j
+        # s = 50 ## average sequencing depth tumour
+        # st = 200 ## average sequencing depth normal
+        # dt = 200 ## total reads in normal in region j
+        # delta = 1.0 ## purity
+        # n = 1 ## number of SNPs
+        # ploidy = 2
+        # maxm = 4 ## max allelic CN
+        # prior_a = 1 ## ASCAT cn minor
+        # prior_d = 4 ## ASCAT cn total
+
+        # print("Copy number log-likelihood:")
+        # print(cnll(a, d, s, st, dt, delta, n, ploidy, maxm, prior_a, prior_d))
+
         # Should never fail as the last tuple limit is inf...
         # Required to accept second argument of axis but this isn't used by the function
         def read_depth_to_sigma(depth, axis):
@@ -599,7 +639,7 @@ class BAFPhasing(object):
 
                 # Test for allelic imbalance between groups of positions phased
                 # using reference phasing
-                t, p = scipy.stats.ttest_ind(baf_pos, baf_neg)
+                t, p = stats.ttest_ind(baf_pos, baf_neg)
                 if np.isnan(p):
                     p = 1
                 # We don't want to indicate AI in the reference, because it
