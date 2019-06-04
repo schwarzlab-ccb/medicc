@@ -152,7 +152,8 @@ DEFAULT_DEPTH_SIGMAS = [0.07280109889280519,
 
 
 SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments", "probe_loc",
-    "chrs", "orig_segments", "detrimental_gl_snps", "sample_names", "purity"])
+    "chrs", "orig_segments", "detrimental_gl_snps", "sample_names", "purity",
+    "allelic_depth"])
 SeqSNPData = collections.namedtuple("SeqSNPData", ["logR", "tot", "var", "BAF",
     "segments", "probe_loc", "chrs", "orig_segments", "depth_sigmas",
     "detrimental_gl_snps", "sample_names", "purity"])
@@ -167,6 +168,8 @@ class SNPDataReader(object):
                  baf_file,
                  segment_file=None,
                  purity_file=None,
+                 tumor_depth_file=None,
+                 normal_depth_file=None,
                  delimiter=",",
                  usingSequencingData=False,
                  depth_sigmas_file=None,
@@ -188,6 +191,8 @@ class SNPDataReader(object):
         self.orig_segments = orig_segments
         self.purity_file = purity_file
         self.sample_to_id = None
+        self.tumor_depth_file = tumor_depth_file
+        self.normal_depth_file = normal_depth_file
 
         if(self.usingSequencingData):
             if depth_sigmas_file is None:
@@ -216,6 +221,10 @@ class SNPDataReader(object):
         ## determine number of chromosomes
         chrs = probe_locations["chr"].unique()
         nchr = len(chrs)
+
+        allelic_depth = {}
+        allelic_depth['tumor'] = pd.read_csv(self.tumor_depth_file, delimiter=self.delimiter, index_col=0)
+        allelic_depth['normal'] = pd.read_csv(self.normal_depth_file, delimiter=self.delimiter, index_col=0)
 
         if self.germline_deleterious:
             print("germline_deleterious!")
@@ -339,13 +348,13 @@ class SNPDataReader(object):
             purity = dict(zip(map(self.sample_to_id.get, purity_data["sample"].values), purity_data.purity))
             # Could also keep the ploidy information since it's in the same file
 
-        if self.usingSequencingData:
-            return SeqSNPData(logR_data, tot_data, var_data, BAF_data, segments,
-                    probe_locations, chrs, orig_segments, depth_sigmas,
-                    detrimental_gl_snps, sample_names, purity)
-        else:
-            return SNPData(logR_data, BAF_data, segments, probe_locations, chrs,
-                    orig_segments, detrimental_gl_snps, sample_names, purity)
+        #if self.usingSequencingData:
+        #    return SeqSNPData(logR_data, tot_data, var_data, BAF_data, segments,
+        #            probe_locations, chrs, orig_segments, depth_sigmas,
+        #            detrimental_gl_snps, sample_names, purity)
+        #else:
+        return SNPData(logR_data, BAF_data, segments, probe_locations, chrs,
+                orig_segments, detrimental_gl_snps, sample_names, purity, allelic_depth)
 
 
 class BAFPhasing(object):
@@ -609,6 +618,15 @@ class BAFPhasing(object):
                 seg_end = segments.ix[seg, "endidx"]
                 baf = self.data.BAF[seg_start:(seg_end+1), samp]
 
+                print("BAF shape")
+                print(self.data.BAF.shape)
+                print("logR shape")
+                print(self.data.logR.shape)
+                print("tumor depth shape")
+                print(self.data.allelic_depth['tumor'].shape)
+                print("normal depth shape")
+                print(self.data.allelic_depth['normal'].shape)
+
                 cnmask = cnprobes[seg_start:(seg_end+1)]
 
                 if self.usingSequencingData:
@@ -681,9 +699,9 @@ class BAFPhasing(object):
                     adjusted_cn["joint_major"][seg, samp] = all_cn_states[closest_baf][0]
                     adjusted_cn["joint_minor"][seg, samp] = all_cn_states[closest_baf][1]
                     adjusted_cn["joint_total"][seg, samp] = all_cn_states[closest_baf][0] + all_cn_states[closest_baf][1]
-                    print "***"
-                else:
-                    print ""
+                #    #print "***"
+                #else:
+                #    print ""
 
                 baf = baf.reshape(-1, 1).repeat(5, axis=1)
 

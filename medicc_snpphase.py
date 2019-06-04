@@ -85,6 +85,8 @@ def main():
         reader = cnvphylo.phasing.SNPDataReader(logr_file,
                                                 segment_file,
                                                 options.purity_file,
+                                                tumor_depth_file=options.allelic_depth_tumor_file,
+                                                normal_depth_file=options.allelic_depth_normal_file,
                                                 delimiter=options.delim,
                                                 usingSequencingData=options.sequencing,
                                                 depth_sigmas_file=options.sigmafile,
