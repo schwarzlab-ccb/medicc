@@ -21,7 +21,7 @@ import scipy.stats as stats
 from . import CnvPhyloError
 
 
-NUMERICS = ['int16', 'int32', 'int64', 'float16', 'float32', 'float64']
+#NUMERICS = ['int16', 'int32', 'int64', 'float16', 'float32', 'float64']
 
 
 # These RMS are to be used in the generation of the distributions to which SNPs are
@@ -211,7 +211,7 @@ class SNPDataReader(object):
         data.sort_values(by=["chr","position"], inplace = True)
 
         data.drop_duplicates(subset=["chr","position"], inplace = True) ## some probes appear twice
-        if not data.dtypes[0] in NUMERICS:
+        if not np.issubdtype(data["chr"].dtype, np.number):
             raise PhasingError("Chromosome names must be continuous integers")
         ## split into probe locations and actual data
         probe_locations = data[["chr","position"]]
@@ -221,10 +221,6 @@ class SNPDataReader(object):
         ## determine number of chromosomes
         chrs = probe_locations["chr"].unique()
         nchr = len(chrs)
-
-        allelic_depth = {}
-        allelic_depth['tumor'] = pd.read_csv(self.tumor_depth_file, delimiter=self.delimiter, index_col=0)
-        allelic_depth['normal'] = pd.read_csv(self.normal_depth_file, delimiter=self.delimiter, index_col=0)
 
         if self.germline_deleterious:
             print("germline_deleterious!")
@@ -307,7 +303,7 @@ class SNPDataReader(object):
 
         ## read segments
         segments = None
-        if not self.segment_file is None:
+        if self.segment_file is not None:
 
             segments = pd.read_csv(self.segment_file, delimiter=self.delimiter)
             print("read seg file")
@@ -347,6 +343,29 @@ class SNPDataReader(object):
             purity_data = pd.read_csv(self.purity_file, delimiter=self.delimiter)
             purity = dict(zip(map(self.sample_to_id.get, purity_data["sample"].values), purity_data.purity))
             # Could also keep the ploidy information since it's in the same file
+
+        probe_idx = probe_locations.set_index(["chr", "position"])
+        allelic_files = {"tumor": self.tumor_depth_file,
+                         "normal": self.normal_depth_file}
+        allelic_depth = {}
+        for tissue, tissue_file in allelic_files.iteritems():
+            depth_data = pd.read_csv(tissue_file, delimiter=self.delimiter, index_col=0)
+            depth_data.rename(columns=dict(zip(depth_data.columns[0:2], ["chr","position"])), inplace=True)  # rename just in case
+            depth_data = depth_data.melt(id_vars=["chr", "position"])
+            # Split column names from "sample_allele" into separate columns
+            splitid = depth_data["variable"].str.split("_", n=1, expand=True)
+            depth_data["sample"] = splitid[0].map(sample_dict) ## remove sample name and replace with id #OJO Pass this to plotter
+            depth_data["allele"] = splitid[1]
+            depth_data.drop(columns="variable", inplace=True)
+            depth_data.set_index(["chr", "position"], inplace=True)
+            # Only keep the locations where we have BAF+logR data
+            depth_data = depth_data.loc[probe_idx.index, :]
+            depth_data.reset_index(inplace=True)
+            depth_data.set_index(["sample", "chr", "position", "allele"], inplace=True)
+            allelic_depth[tissue] = depth_data
+
+        print(BAF_data.head())
+        print(logR_data.head())
 
         #if self.usingSequencingData:
         #    return SeqSNPData(logR_data, tot_data, var_data, BAF_data, segments,
