@@ -1,27 +1,24 @@
 from __future__ import division
-import numpy as np
-import scipy as sp
-import scipy.stats
-import scipy.interpolate
-import matplotlib as mpl
-mpl.use('Agg')
-import matplotlib.pyplot as P
-import matplotlib.gridspec as gridspec
-import pandas as pd
-import sklearn as skl
-import sklearn.mixture
-import collections
 
-from cnvphylo import *
-from abc import *
+import collections
 import logging
 import os.path
+from abc import *
+
+import matplotlib as mpl
+mpl.use('Agg')
+import matplotlib.gridspec as gridspec
+import matplotlib.pyplot as P
+import numpy as np
+import pandas as pd
+import scipy as sp
+import scipy.interpolate
 import scipy.stats as stats
+import sklearn as skl
+import sklearn.mixture
+from cnvphylo import *
 
 from . import CnvPhyloError
-
-
-#NUMERICS = ['int16', 'int32', 'int64', 'float16', 'float32', 'float64']
 
 
 # These RMS are to be used in the generation of the distributions to which SNPs are
@@ -30,125 +27,86 @@ from . import CnvPhyloError
 # patients. Development of this is on hold for now and all depths are assigned the same
 # sigma that was originally used.
 DEFAULT_DEPTHS = [50,
-100,
-150,
-200,
-250,
-300,
-350,
-400,
-450,
-500,
-550,
-600,
-650,
-700,
-750,
-800,
-850,
-900,
-950,
-1000,
-1050,
-1100,
-1150,
-1200,
-1250,
-1300,
-1350,
-1400,
-1450,
-1500,
-1550,
-1600,
-1650,
-1700,
-1750,
-1800,
-1850,
-1900,
-1950,
-2000]
-# DEFAULT_DEPTH_SIGMAS = [0.0692472965000474,
-# 0.0597738062530356,
-# 0.0520129884192388,
-# 0.0472016548731422,
-# 0.0438992902577849,
-# 0.0416808286230801,
-# 0.0403424630169808,
-# 0.0399560024410664,
-# 0.0392822792202073,
-# 0.0391832264257827,
-# 0.0397008435055547,
-# 0.0402867446087299,
-# 0.0412013800994799,
-# 0.042820390118457,
-# 0.043937715402525,
-# 0.0465482672316807,
-# 0.0454240129863245,
-# 0.0502546179200728,
-# 0.0508808278381895,
-# 0.0558064999764193,
-# 0.0573417646866814,
-# 0.0586675363717767,
-# 0.0635651426155275,
-# 0.0669413891895826,
-# 0.0669656395598051,
-# 0.068748160317994,
-# 0.0728460587609138,
-# 0.0781361584575692,
-# 0.082883314581793,
-# 0.0779380710814381,
-# 0.0804521788377306,
-# 0.0896100787820618,
-# 0.10318564244315,
-# 0.0993508499438181,
-# 0.103084154413614,
-# 0.101171875315503,
-# 0.104780470148059,
-# 0.110269009215835,
-# 0.106378226457342,
-# 0.109449816203836]
+                  100,
+                  150,
+                  200,
+                  250,
+                  300,
+                  350,
+                  400,
+                  450,
+                  500,
+                  550,
+                  600,
+                  650,
+                  700,
+                  750,
+                  800,
+                  850,
+                  900,
+                  950,
+                  1000,
+                  1050,
+                  1100,
+                  1150,
+                  1200,
+                  1250,
+                  1300,
+                  1350,
+                  1400,
+                  1450,
+                  1500,
+                  1550,
+                  1600,
+                  1650,
+                  1700,
+                  1750,
+                  1800,
+                  1850,
+                  1900,
+                  1950,
+                  2000]
+
 DEFAULT_DEPTH_SIGMAS = [0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519,
-0.07280109889280519]
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519,
+                        0.07280109889280519]
 
 
 SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments", "probe_loc",
@@ -354,18 +312,16 @@ class SNPDataReader(object):
             depth_data = depth_data.melt(id_vars=["chr", "position"])
             # Split column names from "sample_allele" into separate columns
             splitid = depth_data["variable"].str.split("_", n=1, expand=True)
-            depth_data["sample"] = splitid[0].map(sample_dict) ## remove sample name and replace with id #OJO Pass this to plotter
+            depth_data["sample"] = splitid[0].map(sample_dict) ## remove sample name and replace with id
             depth_data["allele"] = splitid[1]
             depth_data.drop(columns="variable", inplace=True)
             depth_data.set_index(["chr", "position"], inplace=True)
             # Only keep the locations where we have BAF+logR data
             depth_data = depth_data.loc[probe_idx.index, :]
             depth_data.reset_index(inplace=True)
-            depth_data.set_index(["sample", "chr", "position", "allele"], inplace=True)
+            # depth_data.set_index(["sample", "chr", "position", "allele"], inplace=True)
+            depth_data.set_index(["sample", "allele"], inplace=True)
             allelic_depth[tissue] = depth_data
-
-        print(BAF_data.head())
-        print(logR_data.head())
 
         #if self.usingSequencingData:
         #    return SeqSNPData(logR_data, tot_data, var_data, BAF_data, segments,
@@ -574,8 +530,24 @@ class BAFPhasing(object):
         ai_ref_by_chrom_list_flat_nd_array = np.array(ai_ref_by_chrom_list, dtype=np.int64)
         ref_segments['top_ai_size_regs'] = ai_ref_by_chrom_list_flat_nd_array
 
-        # Log-likelihood of different CN states
-        def cnll(a, d, s, st, dt, delta, n, ploidy=2, maxm=4, prior_a=1, prior_d=1):
+        def __cnll(a, d, s, st, dt, delta, n, ploidy=2, maxm=4, prior_a=1, prior_d=1):
+            """ Log-likelihood of different CN states
+            Test the above function
+            a = 17 ## reads haplotype 1 (or major) in tumour in region j
+            d = 75 ## total reads in tumour in region j
+            s = 50 ## average sequencing depth tumour
+            st = 200 ## average sequencing depth normal
+            dt = 200 ## total reads in normal in region j
+            delta = 1.0 ## purity
+            n = 1 ## number of SNPs
+            ploidy = 2
+            maxm = 4 ## max allelic CN
+            prior_a = 1 ## ASCAT cn minor
+            prior_d = 4 ## ASCAT cn total
+
+            print("Copy number log-likelihood:")
+            print(__cnll(a, d, s, st, dt, delta, n, ploidy, maxm, prior_a, prior_d))
+            """
             prior = np.ones((maxm, maxm))
             prior[prior_a-1, prior_d - prior_a - 1] += 1
             prior = prior/prior.sum()
@@ -589,21 +561,6 @@ class BAFPhasing(object):
                     P[m-1, l-1] = stats.binom.logpmf(a, d, phi) + stats.poisson.logpmf(d, lam) + logprior[m-1, l-1]
             return P
 
-        # Test the above function
-        # a = 17 ## reads haplotype 1 (or major) in tumour in region j
-        # d = 75 ## total reads in tumour in region j
-        # s = 50 ## average sequencing depth tumour
-        # st = 200 ## average sequencing depth normal
-        # dt = 200 ## total reads in normal in region j
-        # delta = 1.0 ## purity
-        # n = 1 ## number of SNPs
-        # ploidy = 2
-        # maxm = 4 ## max allelic CN
-        # prior_a = 1 ## ASCAT cn minor
-        # prior_d = 4 ## ASCAT cn total
-
-        # print("Copy number log-likelihood:")
-        # print(cnll(a, d, s, st, dt, delta, n, ploidy, maxm, prior_a, prior_d))
 
         # Should never fail as the last tuple limit is inf...
         # Required to accept second argument of axis but this isn't used by the function
@@ -637,21 +594,13 @@ class BAFPhasing(object):
                 seg_end = segments.ix[seg, "endidx"]
                 baf = self.data.BAF[seg_start:(seg_end+1), samp]
 
-                print("BAF shape")
-                print(self.data.BAF.shape)
-                print("logR shape")
-                print(self.data.logR.shape)
-                print("tumor depth shape")
-                print(self.data.allelic_depth['tumor'].shape)
-                print("normal depth shape")
-                print(self.data.allelic_depth['normal'].shape)
-
                 cnmask = cnprobes[seg_start:(seg_end+1)]
 
                 if self.usingSequencingData:
                     tot = self.data.tot[seg_start:(seg_end+1), samp]
                     tot = tot.reshape(-1,1).repeat(5, axis=1)
                     sigmas = np.apply_over_axes(vecfunc_read_depth_to_sigma, tot, [0])
+
 
                 # Check if there is AI between the two groups phased using
                 # reference phasing
@@ -673,6 +622,42 @@ class BAFPhasing(object):
 
                 baf_pos = baf[positive & ~cnmask]
                 baf_neg = baf[negative & ~cnmask]
+
+                # ----
+                # Suggest a CN state based on raw reads
+                allelic_depth_tumor_alt = self.data.allelic_depth["tumor"].loc[samp, "alt"][seg_start:(seg_end+1)].value
+                allelic_depth_tumor_ref = self.data.allelic_depth["tumor"].loc[samp, "ref"][seg_start:(seg_end+1)].value
+                allelic_depth_normal_alt = self.data.allelic_depth["normal"].loc[samp, "alt"][seg_start:(seg_end+1)].value
+                allelic_depth_normal_ref = self.data.allelic_depth["normal"].loc[samp, "ref"][seg_start:(seg_end+1)].value
+
+                # Swap reads based on phasing information
+                tmp_alt = allelic_depth_tumor_alt.copy()
+                tmp_ref = allelic_depth_tumor_ref.copy()
+                allelic_depth_tumor_alt[negative] = tmp_ref[negative].values
+                allelic_depth_tumor_ref[negative] = tmp_alt[negative].values
+                baf_raw = 1.0 * allelic_depth_tumor_alt.values / (allelic_depth_tumor_ref.values + allelic_depth_tumor_alt.values)
+                #print("positive")
+                #print(baf_raw[positive & ~cnmask][1:10])
+                #print("negative")
+                #print(baf_raw[~positive & ~cnmask][1:10])
+
+                tumor_ref_sum = np.sum(allelic_depth_tumor_ref)
+                tumor_tot = np.sum(allelic_depth_tumor_ref) + np.sum(allelic_depth_tumor_alt)
+                tumor_mean = np.mean(self.data.allelic_depth["tumor"].loc[samp, :].value)
+                normal_mean = np.mean(self.data.allelic_depth["normal"].loc[samp, :].value)
+                normal_tot = np.sum(allelic_depth_normal_ref) + np.sum(allelic_depth_normal_alt)
+
+                cn_probs = __cnll(a=tumor_ref_sum, d=tumor_tot, s=tumor_mean, st=normal_mean, dt=normal_tot, delta=1.0, n=len(allelic_depth_tumor_alt), ploidy=2)
+                print(cn_probs)
+                cn_state = np.where(cn_probs == np.amax(cn_probs))
+                cn_major = cn_state[0][0] + 1
+                cn_minor = cn_state[1][0] + 1
+                adjusted_cn["joint_major"][seg, samp] = cn_major
+                adjusted_cn["joint_minor"][seg, samp] = cn_minor
+                adjusted_cn["joint_total"][seg, samp] = cn_major + cn_minor
+                print("LL Major=%d, Minor=%d" % (cn_major, cn_minor))
+                print("ASCAT Major=%d, Minor=%d" % (joint_major[seg,samp], joint_minor[seg,samp]))
+                # ----
 
                 # Test for allelic imbalance between groups of positions phased
                 # using reference phasing
@@ -715,9 +700,10 @@ class BAFPhasing(object):
                 if ((balanced[seg] and p < ai_pval_threshold and all_cn_states[closest_baf][0] != all_cn_states[closest_baf][1]) or
                     (~balanced[seg] and p > ai_pval_threshold and all_cn_states[closest_baf][0] == all_cn_states[closest_baf][1]) or
                     (~balanced[seg] and p < ai_pval_threshold and all_cn_states[closest_baf][0] != all_cn_states[closest_baf][1])):
-                    adjusted_cn["joint_major"][seg, samp] = all_cn_states[closest_baf][0]
-                    adjusted_cn["joint_minor"][seg, samp] = all_cn_states[closest_baf][1]
-                    adjusted_cn["joint_total"][seg, samp] = all_cn_states[closest_baf][0] + all_cn_states[closest_baf][1]
+                    #adjusted_cn["joint_major"][seg, samp] = all_cn_states[closest_baf][0]
+                    #adjusted_cn["joint_minor"][seg, samp] = all_cn_states[closest_baf][1]
+                    #adjusted_cn["joint_total"][seg, samp] = all_cn_states[closest_baf][0] + all_cn_states[closest_baf][1]
+                    pass
                 #    #print "***"
                 #else:
                 #    print ""
@@ -1384,4 +1370,3 @@ class BAFPhasingWriter(object):
 class PhasingError(CnvPhyloError):
     def __init__(self, message):
         super(PhasingError, self).__init__(message)
-
