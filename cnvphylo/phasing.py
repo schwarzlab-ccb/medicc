@@ -110,11 +110,11 @@ DEFAULT_DEPTH_SIGMAS = [0.07280109889280519,
 
 
 SNPData = collections.namedtuple("SNPData", ["logR", "BAF", "segments", "probe_loc",
-    "chrs", "orig_segments", "detrimental_gl_snps", "sample_names", "purity",
+    "chrs", "orig_segments", "detrimental_gl_snps", "sample_names", "purity", "ploidy",
     "allelic_depth"])
 SeqSNPData = collections.namedtuple("SeqSNPData", ["logR", "tot", "var", "BAF",
     "segments", "probe_loc", "chrs", "orig_segments", "depth_sigmas",
-    "detrimental_gl_snps", "sample_names", "purity"])
+    "detrimental_gl_snps", "sample_names", "purity", "ploidy"])
 BAFPhasingResult = collections.namedtuple("BAFPhasingResult", ["bafstate", "llratio",
     "joint_segments", "joint_major", "joint_minor", "reference", "pvals",
     "ubiq_loh_detrimental_snps", "ai_pvals", "adjusted_cn"])
@@ -300,6 +300,7 @@ class SNPDataReader(object):
         if not self.purity_file is None:
             purity_data = pd.read_csv(self.purity_file, delimiter=self.delimiter)
             purity = dict(zip(map(self.sample_to_id.get, purity_data["sample"].values), purity_data.purity))
+            ploidy = dict(zip(map(self.sample_to_id.get, purity_data["sample"].values), purity_data.ploidy))
             # Could also keep the ploidy information since it's in the same file
 
         probe_idx = probe_locations.set_index(["chr", "position"])
@@ -329,7 +330,8 @@ class SNPDataReader(object):
         #            detrimental_gl_snps, sample_names, purity)
         #else:
         return SNPData(logR_data, BAF_data, segments, probe_locations, chrs,
-                orig_segments, detrimental_gl_snps, sample_names, purity, allelic_depth)
+                orig_segments, detrimental_gl_snps, sample_names, purity, ploidy,
+                allelic_depth)
 
 
 class BAFPhasing(object):
@@ -548,17 +550,19 @@ class BAFPhasing(object):
             print("Copy number log-likelihood:")
             print(__cnll(a, d, s, st, dt, delta, n, ploidy, maxm, prior_a, prior_d))
             """
-            prior = np.ones((maxm, maxm))
-            prior[prior_a-1, prior_d - prior_a - 1] += 1
+            prior = np.ones((maxm + 1, maxm + 1))
+            prior[prior_a, prior_d - prior_a] += 1
             prior = prior/prior.sum()
             logprior = np.log(prior)
-            P = np.zeros((maxm, maxm))
-            for m in range(1, maxm+1):
-                for l in range(1, maxm+1):
+            P = np.log(np.zeros((maxm + 1, maxm + 1)))
+            for m in range(0, maxm + 1):
+                for l in range(0, maxm + 1):
                     t = m + l
+                    if t == 0:
+                        continue
                     phi = (delta * m + (1-delta)) / (delta * t + (1-delta)*2)
                     lam = (delta * t * (2/ploidy) + (1-delta)*2) * dt * s / (2*st)
-                    P[m-1, l-1] = stats.binom.logpmf(a, d, phi) + stats.poisson.logpmf(d, lam) + logprior[m-1, l-1]
+                    P[m, l] = stats.binom.logpmf(a, d, phi) + stats.poisson.logpmf(d, lam) + logprior[m, l]
             return P
 
 
@@ -646,12 +650,18 @@ class BAFPhasing(object):
                 tumor_mean = np.mean(self.data.allelic_depth["tumor"].loc[samp, :].value)
                 normal_mean = np.mean(self.data.allelic_depth["normal"].loc[samp, :].value)
                 normal_tot = np.sum(allelic_depth_normal_ref) + np.sum(allelic_depth_normal_alt)
+                purity = self.data.purity[samp]
+                ploidy = self.data.ploidy[samp]
 
-                cn_probs = __cnll(a=tumor_ref_sum, d=tumor_tot, s=tumor_mean, st=normal_mean, dt=normal_tot, delta=1.0, n=len(allelic_depth_tumor_alt), ploidy=2)
+                cn_probs = __cnll(a=tumor_ref_sum, d=tumor_tot, s=tumor_mean,
+                        st=normal_mean, dt=normal_tot, delta=purity,
+                        n=len(allelic_depth_tumor_alt), ploidy=ploidy)
                 print(cn_probs)
                 cn_state = np.where(cn_probs == np.amax(cn_probs))
-                cn_major = cn_state[0][0] + 1
-                cn_minor = cn_state[1][0] + 1
+                # cn_major = cn_state[0][0] + 1
+                # cn_minor = cn_state[1][0] + 1
+                cn_major = cn_state[0][0]
+                cn_minor = cn_state[1][0]
                 adjusted_cn["joint_major"][seg, samp] = cn_major
                 adjusted_cn["joint_minor"][seg, samp] = cn_minor
                 adjusted_cn["joint_total"][seg, samp] = cn_major + cn_minor
