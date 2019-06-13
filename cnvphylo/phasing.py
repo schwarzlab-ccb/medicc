@@ -304,9 +304,9 @@ class SNPDataReader(object):
             # Could also keep the ploidy information since it's in the same file
 
         probe_idx = probe_locations.set_index(["chr", "position"])
+        allelic_depth = {}
         allelic_files = {"tumor": self.tumor_depth_file,
                          "normal": self.normal_depth_file}
-        allelic_depth = {}
         for tissue, tissue_file in allelic_files.iteritems():
             depth_data = pd.read_csv(tissue_file, delimiter=self.delimiter, index_col=0)
             depth_data.rename(columns=dict(zip(depth_data.columns[0:2], ["chr","position"])), inplace=True)  # rename just in case
@@ -562,7 +562,13 @@ class BAFPhasing(object):
                         continue
                     phi = (delta * m + (1-delta)) / (delta * t + (1-delta)*2)
                     lam = (delta * t * (2/ploidy) + (1-delta)*2) * dt * s / (2*st)
-                    P[m, l] = stats.binom.logpmf(a, d, phi) + stats.poisson.logpmf(d, lam) + logprior[m, l]
+                    logp_binom = stats.binom.logpmf(a, d, phi)
+                    logp_poisson = stats.poisson.logpmf(d, lam)
+                    print("major=%d minor=%d" % (m, l))
+                    print("purity=%f ploidy=%f" % (delta, ploidy))
+                    print("Binomial pmf a=%d d=%d phi=%f result: %e" % (a, d, phi, logp_binom))
+                    print("Poisson pmf d=%d lam=%f result: %e" % (d, lam, logp_poisson))
+                    P[m, l] = logp_binom + logp_poisson + logprior[m, l]
             return P
 
 
@@ -640,28 +646,38 @@ class BAFPhasing(object):
                 allelic_depth_tumor_alt[negative] = tmp_ref[negative].values
                 allelic_depth_tumor_ref[negative] = tmp_alt[negative].values
                 baf_raw = 1.0 * allelic_depth_tumor_alt.values / (allelic_depth_tumor_ref.values + allelic_depth_tumor_alt.values)
-                #print("positive")
-                #print(baf_raw[positive & ~cnmask][1:10])
-                #print("negative")
-                #print(baf_raw[~positive & ~cnmask][1:10])
+                # print("positive")
+                print("Mean BAF=%f" % (np.nanmean(baf_raw[~cnmask])))
+                print("Mean BAF pos=%f" % (np.nanmean(baf_pos)))
+                print("Mean BAF neg=%f" % (np.nanmean(baf_neg)))
+                # print("negative")
+                # print(baf_raw[~positive & ~cnmask][1:10])
 
-                tumor_ref_sum = np.sum(allelic_depth_tumor_ref)
-                tumor_tot = np.sum(allelic_depth_tumor_ref) + np.sum(allelic_depth_tumor_alt)
+                tumor_ref_sum = np.sum(allelic_depth_tumor_ref[~cnmask])
+                tumor_alt_sum = np.sum(allelic_depth_tumor_alt[~cnmask])
+                tumor_tot = np.sum(allelic_depth_tumor_ref[~cnmask]) + np.sum(allelic_depth_tumor_alt[~cnmask])
                 tumor_mean = np.mean(self.data.allelic_depth["tumor"].loc[samp, :].value)
+                normal_tot = np.sum(allelic_depth_normal_ref[~cnmask]) + np.sum(allelic_depth_normal_alt[~cnmask])
                 normal_mean = np.mean(self.data.allelic_depth["normal"].loc[samp, :].value)
-                normal_tot = np.sum(allelic_depth_normal_ref) + np.sum(allelic_depth_normal_alt)
                 purity = self.data.purity[samp]
                 ploidy = self.data.ploidy[samp]
+
+                print("sample=%d segment=%d" % (samp, seg))
+                print("counts:")
+                print(tumor_ref_sum)
+                print(tumor_alt_sum)
+                print(tumor_tot)
+                print(tumor_mean)
+                print(normal_tot)
+                print(normal_mean)
 
                 cn_probs = __cnll(a=tumor_ref_sum, d=tumor_tot, s=tumor_mean,
                         st=normal_mean, dt=normal_tot, delta=purity,
                         n=len(allelic_depth_tumor_alt), ploidy=ploidy)
                 print(cn_probs)
                 cn_state = np.where(cn_probs == np.amax(cn_probs))
-                # cn_major = cn_state[0][0] + 1
-                # cn_minor = cn_state[1][0] + 1
-                cn_major = cn_state[0][0]
-                cn_minor = cn_state[1][0]
+                cn_major = cn_state[1][0]
+                cn_minor = cn_state[0][0]
                 adjusted_cn["joint_major"][seg, samp] = cn_major
                 adjusted_cn["joint_minor"][seg, samp] = cn_minor
                 adjusted_cn["joint_total"][seg, samp] = cn_major + cn_minor
@@ -875,11 +891,11 @@ class BAFPhasing(object):
             can_phase = np.logical_or(can_phase, allelic_imbalance)
         seg_counter = 0
         for seg in range(nsegments):
-            seg_start = segments.ix[seg,"startidx"]
+            seg_start = segments.ix[seg, "startidx"]
             seg_end = segments.ix[seg, "endidx"]
             seg_indices = range(seg_start, (seg_end + 1))
             if(can_phase[seg_counter]):
-                seg_subset_indices=range(0, len(seg_indices))
+                seg_subset_indices = range(0, len(seg_indices))
                 seg_prob_locs = self.data.probe_loc.iloc[seg_indices]
                 seg_bafs = BAF_data[seg_start:(seg_end+1),:]
 
@@ -889,8 +905,8 @@ class BAFPhasing(object):
 
                 #Create z values, probability of upper, probability of lower for each snp
                 zvals = np.zeros(shape=((seg_end + 1) - seg_start), dtype=float)
-                prob_upper = np.zeros((((seg_end + 1) - seg_start),  nsamples), dtype=float)
-                prob_lower = np.zeros((((seg_end + 1) - seg_start),  nsamples), dtype=float)
+                prob_upper = np.zeros((((seg_end + 1) - seg_start), nsamples), dtype=float)
+                prob_lower = np.zeros((((seg_end + 1) - seg_start), nsamples), dtype=float)
                 prob_upper_sum = np.zeros(shape=((seg_end + 1) - seg_start), dtype=float)
                 prob_lower_sum = np.zeros(shape=((seg_end + 1) - seg_start), dtype=float)
                 #Create data structure holding variances and epsilons
@@ -910,7 +926,7 @@ class BAFPhasing(object):
                 #We know just by index of the first ones
                 sample_seg_snpindices = np.unique(seg_snpindices[0])
                 reference_baf = seg_bafs[seg_subset_indices, [highest_var_samp] * len(seg_subset_indices)]
-                reference_baf[np.logical_and(reference_baf >= BOUNDARY,  reference_baf < 2)] = 1
+                reference_baf[np.logical_and(reference_baf >= BOUNDARY, reference_baf < 2)] = 1
                 reference_baf[np.logical_and(reference_baf < BOUNDARY, reference_baf < 2)] = -1
                 zvals = reference_baf
 
@@ -919,13 +935,13 @@ class BAFPhasing(object):
                     sample_seg_snpindices = np.unique(seg_snpindices[0])
                     sample_baf = seg_bafs[sample_seg_snpindices, [x] * len(sample_seg_snpindices)]
                     sample_zs = zvals[sample_seg_snpindices]
-                    sample_baf =  sample_baf - BOUNDARY
+                    sample_baf = sample_baf - BOUNDARY
                     #We need the baf values for this sample
                     sample_baf = sample_baf * sample_zs
                     #Now epsilon, subtract bounadary from each one and take the absolute valu
                     seg_epsilons[x] = np.mean(sample_baf)
 
-                #Assign by probabilities.... 3 times chose
+                # Assign by probabilities.... 3 times chose
                 for i in range(0, 3):
                     ####So now we have all we need to get phasing....
                     #Calculate likelihoods of belonging to + or - chromosome based on epsilons over all samples...
@@ -940,8 +956,6 @@ class BAFPhasing(object):
                     #Now sum these into one column
                     #Reassign zs based on this
                     #Whichever is greater
-                    old_vals = zvals
-
                     zvals[np.where(prob_lower_sum > prob_upper_sum)] = -1
                     zvals[np.where(prob_lower_sum < prob_upper_sum)] = 1
 
@@ -949,11 +963,11 @@ class BAFPhasing(object):
                         sample_seg_snpindices = np.unique(seg_snpindices[0])
                         sample_baf = seg_bafs[sample_seg_snpindices, [x] * len(sample_seg_snpindices)]
                         sample_zs = zvals[sample_seg_snpindices]
-                        sample_baf =  sample_baf - BOUNDARY
+                        sample_baf = sample_baf - BOUNDARY
                         #We need the baf values for this sample
                         sample_baf = sample_baf * sample_zs
                         #Now epsilon, subtract bounadary from each one and take the absolute valu
-                        seg_epsilons[x] =  np.mean(sample_baf)
+                        seg_epsilons[x] = np.mean(sample_baf)
                 all_genome_zvals[seg_indices] = zvals
                 #Out of for loop
                 seg_counter += 1
@@ -1022,7 +1036,6 @@ class BAFPhasingPlot(object):
     col_masked = col_grey
     col_invisible = np.array([1,1,1,1])
     col_black = np.array([0,0,0])
-    #col_grey = CSCHEME_RDYLBU[1,:]
     col_llr_pos = CSCHEME_PAIRED[3,:]
     col_llr_neg = CSCHEME_PAIRED[2,:]
     col_line = CSCHEME_SET1[3,:]
@@ -1119,10 +1132,10 @@ class BAFPhasingPlot(object):
                 segmean = np.nanmean(self.data.logR[seg_from:(seg_to+1), samp])
 
                 # Plot the mean logr for the segment
-                P.plot([seg_from_pos, seg_to_pos], [segmean, segmean] , '-', color=self.col_lowess)
+                P.plot([seg_from_pos, seg_to_pos], [segmean, segmean], '-', color=self.col_lowess)
 
                 #total = str(self.results.joint_total[segidx[seg], samp])
-		# append the adjusted CN if we have picked one
+                # append the adjusted CN if we have picked one
                 if self.results.adjusted_cn["joint_total"][segidx[seg],samp] >= 0:
                     total_cn_txt[seg] += " (" + str(self.results.adjusted_cn["joint_total"][segidx[seg],samp]) + ")"
                 P.text(segcenter[seg], ax1.get_ylim()[1]*0.6, total_cn_txt[seg], horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
@@ -1188,7 +1201,7 @@ class BAFPhasingPlot(object):
                 major = str(self.results.joint_major[segidx[seg],samp])
                 minor = str(self.results.joint_minor[segidx[seg],samp])
 
-		# append the adjusted CN if we have picked one
+                # append the adjusted CN if we have picked one
                 if self.results.adjusted_cn["joint_major"][segidx[seg],samp] >= 0:
                     major += " (" + str(self.results.adjusted_cn["joint_major"][segidx[seg],samp]) + ")"
                     minor += " (" + str(self.results.adjusted_cn["joint_minor"][segidx[seg],samp]) + ")"
