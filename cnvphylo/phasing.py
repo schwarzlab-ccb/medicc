@@ -678,9 +678,10 @@ class BAFPhasing(object):
                 cn_state = np.where(cn_probs == np.amax(cn_probs))
                 cn_major = cn_state[1][0]
                 cn_minor = cn_state[0][0]
-                adjusted_cn["joint_major"][seg, samp] = cn_major
-                adjusted_cn["joint_minor"][seg, samp] = cn_minor
-                adjusted_cn["joint_total"][seg, samp] = cn_major + cn_minor
+                if cn_major != joint_major[seg,samp] or cn_minor != joint_minor[seg,samp]:
+                    adjusted_cn["joint_major"][seg, samp] = cn_major
+                    adjusted_cn["joint_minor"][seg, samp] = cn_minor
+                    adjusted_cn["joint_total"][seg, samp] = cn_major + cn_minor
                 print("LL Major=%d, Minor=%d" % (cn_major, cn_minor))
                 print("ASCAT Major=%d, Minor=%d" % (joint_major[seg,samp], joint_minor[seg,samp]))
                 # ----
