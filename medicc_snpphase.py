@@ -58,6 +58,8 @@ def main():
                           help="Whether to use column indicating potentially deleterious snps in logr_baf_file")
     parser.add_option("-p", "--purity-file", dest="purity_file", type="str", action="store", default=None,
                           help="Gives a file containing all the purities related to the samples. If given the purities will determine what is reference")
+    parser.add_option("--mphase-output", dest="mphase_file", type="str", action="store", default=None,
+                          help="Output from the mphase algorithm (.tsv file with columns: sample, chr, startpos, endpos, ph_int_cpnA, ph_int_cpnB)")
     parser.add_option("--allelic-depth-tumor", dest="allelic_depth_tumor_file", type="str", action="store", default=None,
                           help="File containing raw read counts of ref and alt alleles in the tumor samples")
     parser.add_option("--allelic-depth-normal", dest="allelic_depth_normal_file", type="str", action="store", default=None,
@@ -90,7 +92,8 @@ def main():
                                                 delimiter=options.delim,
                                                 usingSequencingData=options.sequencing,
                                                 depth_sigmas_file=options.sigmafile,
-                                                germline_deleterious=options.germline_snps)
+                                                germline_deleterious=options.germline_snps,
+                                                mphase_file=options.mphase_file)
         baf_data = reader.read()
         logging.info("Finished reading data...")
     except PhasingError as ex:
@@ -159,6 +162,17 @@ def main():
     writer.write_plot_data_csv(plot_data_output_dir)
     if options.germline_snps:
         writer.write_ubiq_loh_preserved_del_snps(snp_band_categories_dir, options.basename, phasing_results, options.delim)
+
+    # Dump all objects that are needed for plotting
+    with open(output_dir + "/" + "snpphase-results.pkl", "wb") as snpphase_results_file:
+        pickle.dump({"baf_data": baf_data,
+                     "phasing_results": phasing_results,
+                     "chroms_to_print": chroms_to_print,
+                     "usingSequencingData": options.sequencing,
+                     "germline_deleterious": options.germline_snps,
+                     "all_chrom_images_dir": all_chrom_images_dir,
+                     "band_switch_chrom_images_dir,": band_switch_chrom_images_dir,
+                     "dpi": options.dpi}, snpphase_results_file)
 
     logging.info("Plotting results...")
     if not options.no_plot:
