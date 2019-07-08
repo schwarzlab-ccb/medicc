@@ -18,6 +18,7 @@ from cnvphylo.phasing import PhasingError
 from commons.tools import log
 LOG = log.Log()
 
+
 def main():
     """ the main method """
     usage = "USAGE: %prog <logr_baf_file> <ascat_segments> <output_dir>"
@@ -32,8 +33,6 @@ def main():
                           help="Output from the mphase algorithm (.tsv file with columns: sample, chr, startpos, endpos, ph_int_cpnA, ph_int_cpnB)")
 
     (options, args) = parser.parse_args()
-
-    print(options)
 
     if not os.path.exists(options.snpphase_results):
         print("Path does not exist:" + options.snpphase_results)

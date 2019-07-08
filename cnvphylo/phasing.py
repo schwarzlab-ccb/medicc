@@ -181,7 +181,6 @@ class SNPDataReader(object):
         data.drop(["chr", "position"], axis=1, inplace=True)
         # determine number of chromosomes
         chrs = probe_locations["chr"].unique()
-        nchr = len(chrs)
 
         if self.germline_deleterious:
             print("germline_deleterious!")
@@ -199,19 +198,15 @@ class SNPDataReader(object):
         if self.usingSequencingData:
             print("usingSequencingData")
             nsamples = data.shape[1] / 4  # OJO integer division, do % 4 == 0
-            if not nsamples % 1 == 0:
+            if not nsamples.is_integer():
                 print("Wrong number of columns in BAF file")
                 raise PhasingError("Wrong number of columns in BAF file")
             else:
                 nsamples = int(nsamples)  # OJO why casting as an int?
 
             logridx = np.arange(0, 4 * nsamples, 4, dtype=int)  # OJO may have too many, check
-            totidx = np.arange(1, 4 * nsamples, 4, dtype=int)
-            varidx = np.arange(2, 4 * nsamples, 4, dtype=int)
             bafidx = np.arange(3, 4 * nsamples, 4, dtype=int)
             logR_data = data.iloc[:, logridx].values
-            tot_data = data.iloc[:, totidx].values
-            var_data = data.iloc[:, varidx].values
             BAF_data = data.iloc[:, bafidx].values
             # Create the depth sigmas information
             if self.depth_sigmas_file is not None:
@@ -231,7 +226,7 @@ class SNPDataReader(object):
             # determine nsamples
             nsamples = data.shape[1] / 2
             print("Not usingSequencingData")
-            if not nsamples % 1 == 0:
+            if not nsamples.is_integer():
                 print("Wrong number of columns in BAF file")
                 raise PhasingError("Wrong number of columns in BAF file")
             else:
@@ -249,7 +244,7 @@ class SNPDataReader(object):
         self.sample_to_id = dict(zip(sample_names, range(0, len(sample_names))))
 
         # annotate CN probes
-        cnprobes = (BAF_data[:,0] > 1) | (np.isnan(BAF_data[:,0]))  # cnprobes have BAF
+        cnprobes = (BAF_data[:, 0] > 1) | (np.isnan(BAF_data[:, 0]))  # cnprobes have BAF
         probe_locations["cnprobe"] = cnprobes
         if cnprobes.sum() == 0:  # OJO should be any? doesn't really matter, so won't raise an error here
             print("No copy-number probes found!")
@@ -270,10 +265,8 @@ class SNPDataReader(object):
             segments.index = [str(i) for i in segments.index]
             segments.columns = ["sample", "chr", "startpos", "endpos", "nmajor", "nminor"]  # rename just in case
             # make sure major is really major and minor is minor
-            maj = np.maximum(segments["nmajor"], segments["nminor"])
-            min = np.minimum(segments["nmajor"], segments["nminor"])
-            segments["nmajor"] = maj
-            segments["nminor"] = min
+            segments["nmajor"] = np.maximum(segments["nmajor"], segments["nminor"])
+            segments["nminor"] = np.minimum(segments["nmajor"], segments["nminor"])
             sample_ids = pd.unique(segments["sample"])
             #raw_input(sample_ids) #Will be lots of duplicated names as many segments per sample
             if not len(sample_ids) == nsamples:
@@ -288,7 +281,6 @@ class SNPDataReader(object):
             if not all(np.in1d(chrs, common_chrs)):
                 print("Chromosomes not the same in segment file and data file, using common chromosomes only!")
                 chrs = common_chrs
-                nchr = len(common_chrs)
 
             # Make original segments dataframe. Has to be 4 columns as uneven numbers of segments
             orig_segments = pd.read_csv(self.segment_file, delimiter=self.delimiter)
@@ -334,14 +326,14 @@ class SNPDataReader(object):
             depth_data = depth_data.melt(id_vars=["chr", "position"])
             # Split column names from "sample_allele" into separate columns
             splitid = depth_data["variable"].str.split("_", n=1, expand=True)
-            depth_data["sample"] = splitid[0].map(sample_dict)  # remove sample name and replace with id
+            # Remove sample name and replace with id
+            depth_data["sample"] = splitid[0].map(sample_dict)
             depth_data["allele"] = splitid[1]
             depth_data.drop(columns="variable", inplace=True)
             depth_data.set_index(["chr", "position"], inplace=True)
             # Only keep the locations where we have BAF+logR data
             depth_data = depth_data.loc[probe_idx.index, :]
             depth_data.reset_index(inplace=True)
-            # depth_data.set_index(["sample", "chr", "position", "allele"], inplace=True)
             depth_data.set_index(["sample", "allele"], inplace=True)
             allelic_depth[tissue] = depth_data
 
@@ -400,9 +392,7 @@ class BAFPhasing(object):
         segments["startidx"] = seg_start
         segments["endidx"] = seg_end
 
-        ## joint segments
         joint_segments = segments[["chr", "startpos", "endpos", "startidx", "endidx"]].drop_duplicates(subset=["chr", "startpos"]).sort_values(by=["chr", "startpos"])
-        #print(joint_segments)
 
         # Force chr to int. Ugly hack. chr should be a string.
         last_chr_idx = self.data.probe_loc["chr"] == int(self.data.chrs[-1])
@@ -1022,24 +1012,24 @@ class BAFPhasing(object):
 
 class BAFPhasingPlot(object):
     CSCHEME_PAIRED = np.array([
-        [166, 206, 227],#A6CEE3
-        [31,120,180],#1F78B4
-        [178,223,138],
-        [51,160,44],
-        [251,154,153],#FB9A99
-        [227,26,28],
-        [253,191,111],
-        [255,127,0]]) / 255
+        [166, 206, 227],  # A6CEE3
+        [31, 120, 180],  # 1F78B4
+        [178, 223, 138],
+        [51, 160, 44],
+        [251, 154, 153],  # FB9A99
+        [227, 26, 28],
+        [253, 191, 111],
+        [255, 127, 0]]) / 255
 
     CSCHEME_SET1 = np.array([
         [228, 26, 28],
-        [55,126,184],
-        [77,175,74],
-        [152,78,163],#984EA3
-        [255,127,0],#E31A1C
-        [255,255,51],
-        [166,86,40],
-        [247,129,191]]) / 255
+        [55, 126, 184],
+        [77, 175, 74],
+        [152, 78, 163],  # 984EA3
+        [255, 127, 0],  # E31A1C
+        [255, 255, 51],
+        [166, 86, 40],
+        [247, 129, 191]]) / 255
 
     CSCHEME_BLGROR = np.array([
         [231, 111, 36],
@@ -1052,21 +1042,21 @@ class BAFPhasingPlot(object):
         [33, 23, 74]]) / 255
 
     col_grey = np.array([.7, .7, .7])
-    col_neg = CSCHEME_NEW[0,:]
-    col_pos = CSCHEME_NEW[2,:]
+    col_neg = CSCHEME_NEW[0, :]
+    col_pos = CSCHEME_NEW[2, :]
     col_masked = col_grey
-    col_invisible = np.array([1,1,1,1])
-    col_black = np.array([0,0,0])
-    col_llr_pos = CSCHEME_PAIRED[3,:]
-    col_llr_neg = CSCHEME_PAIRED[2,:]
-    col_line = CSCHEME_SET1[3,:]
-    col_cntext = CSCHEME_SET1[3,:]
-    col_pvaltext = CSCHEME_PAIRED[3,:]
-    col_lowess = CSCHEME_PAIRED[5,:]
-    col_logrmean = CSCHEME_SET1[3,:]
-    col_logr = CSCHEME_PAIRED[4,:]
+    col_invisible = np.array([1, 1, 1, 1])
+    col_black = np.array([0, 0, 0])
+    col_llr_pos = CSCHEME_PAIRED[3, :]
+    col_llr_neg = CSCHEME_PAIRED[2, :]
+    col_line = CSCHEME_SET1[3, :]
+    col_cntext = CSCHEME_SET1[3, :]
+    col_pvaltext = CSCHEME_PAIRED[3, :]
+    col_lowess = CSCHEME_PAIRED[5, :]
+    col_logrmean = CSCHEME_SET1[3, :]
+    col_logr = CSCHEME_PAIRED[4, :]
     col_seg_joint = np.array([.7, .7, .7])
-    col_seg_orig = np.array([0,0,0])
+    col_seg_orig = np.array([0, 0, 0])
 
     marker_size = 1.5
     marker_char = 'o'
@@ -1078,6 +1068,7 @@ class BAFPhasingPlot(object):
         self.results = results
         self.usingSequencingData = usingSequencingData
         self.germline_deleterious = germline_deleterious
+
 
     def plot(self, chr, filename, **kwargs):
         """takes phasing results and plots them for the given chromosome(s)"""
@@ -1093,23 +1084,20 @@ class BAFPhasingPlot(object):
         # If there are more than samples we need to resize figure so that it can be visualised
         ntracks = 3
         nplots = nsamples * ntracks
-        chrloc = self.data.probe_loc.ix[self.data.probe_loc["chr"]==chr,:]
+        chrloc = self.data.probe_loc.ix[self.data.probe_loc["chr"] == chr,:]
         pos = chrloc["position"].values
         idx = chrloc["idx"].values
 
-        segidx = np.flatnonzero(self.results.joint_segments["chr"]==chr)
+        segidx = np.flatnonzero(self.results.joint_segments["chr"] == chr)
 
         nsegments = len(segidx)
-        seglen = (self.results.joint_segments.ix[segidx, "endidx"] - \
-            self.results.joint_segments.ix[segidx, "startidx"] + 1).values
-        segcenter = ((self.results.joint_segments.ix[segidx, "endpos"] + \
-            self.results.joint_segments.ix[segidx, "startpos"]) / 2).values
+        seglen = (self.results.joint_segments.ix[segidx, "endidx"] - self.results.joint_segments.ix[segidx, "startidx"] + 1).values
+        segcenter = ((self.results.joint_segments.ix[segidx, "endpos"] + self.results.joint_segments.ix[segidx, "startpos"]) / 2).values
 
         margin = 0.03
         height = (1.0 - (nsamples+1)*margin) / nsamples
         gs = [None] * nsamples
         top = 0.99
-        detrimental_positive_snp_idxs = []
 
         for samp in range(nsamples):
 
@@ -1122,7 +1110,7 @@ class BAFPhasingPlot(object):
             gs[samp].update(left=.1, right=.99, top=top, bottom=top-height, wspace=0, hspace=0.05)
             top = top-height-margin
 
-            ####So here we want to draw the boundaries
+            # So here we want to draw the boundaries
             current_chrom = self.results.joint_segments.ix[segidx[0], "chr"]
             orig_segments_starts = self.data.orig_segments.loc[self.data.orig_segments["chr"] == current_chrom]
             orig_segments_starts = orig_segments_starts.loc[orig_segments_starts["sample"] == samp]
@@ -1137,14 +1125,14 @@ class BAFPhasingPlot(object):
 
             ###Plot the logr points...
             #Was the logR plot color:self.col_logr, currently:
-            P.plot(pos, self.data.logR[idx,samp], self.marker_char, markersize=self.marker_size,
+            P.plot(pos, self.data.logR[idx, samp], self.marker_char, markersize=self.marker_size,
                    markerfacecolor=self.col_grey, markeredgecolor=self.col_grey, alpha=0.1)
             P.ylabel("logR")
 
             #Draw logr boundaries
             #self.__draw_segment_boundaries(self.results.joint_segments.ix[segidx, "startpos"], ax1)
 
-            total_cn = self.results.joint_major[segidx,samp] + self.results.joint_minor[segidx,samp]
+            total_cn = self.results.joint_major[segidx, samp] + self.results.joint_minor[segidx, samp]
             total_cn_txt = total_cn.astype(str)
 
             # CN text
@@ -1161,8 +1149,8 @@ class BAFPhasingPlot(object):
 
                 #total = str(self.results.joint_total[segidx[seg], samp])
                 # append the adjusted CN if we have picked one
-                if self.results.adjusted_cn["joint_total"][segidx[seg],samp] >= 0:
-                    total_cn_txt[seg] += " (" + str(self.results.adjusted_cn["joint_total"][segidx[seg],samp]) + ")"
+                if self.results.adjusted_cn["joint_total"][segidx[seg], samp] >= 0:
+                    total_cn_txt[seg] += " (" + str(self.results.adjusted_cn["joint_total"][segidx[seg], samp]) + ")"
                 P.text(segcenter[seg], ax1.get_ylim()[1]*0.6, total_cn_txt[seg], horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
 
 
@@ -1254,12 +1242,34 @@ class BAFPhasingPlot(object):
                 P.text(segcenter[seg], .90, major, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
                 P.text(segcenter[seg], .10, minor, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_line, fontweight=self.font_weight)
 
-            ## MPhase CNs
+            # MPhase CNs
             for seg in msegs.itertuples():
+                #print("samp", samp)
+                #print("chr", chr)
                 cpnA = str(seg.ph_int_cpnA)
                 cpnB = str(seg.ph_int_cpnB)
-                P.text(seg.segcenter, .55, cpnA, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size * 0.6, color=self.col_line, fontweight=self.font_weight)
-                P.text(seg.segcenter, .45, cpnB, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size * 0.6, color=self.col_line, fontweight=self.font_weight)
+                if seg.segcenter in segcenter:
+                    major = self.results.joint_minor[segidx[segcenter == seg.segcenter], samp][0]
+                    minor = self.results.joint_minor[segidx[segcenter == seg.segcenter], samp][0]
+                    #print("--minor:")
+                    #print(minor)
+                    #print("major:")
+                    #print(major)
+                    #print("cpnA:")
+                    #print(cpnA)
+                    #print("cpnB:")
+                    #print(cpnB)
+                    if int(major) != int(cpnA) or int(minor) != int(cpnB):
+                        #print("Printing because of changed CN")
+                        P.text(seg.segcenter, .42, cpnB, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size * 0.6, color=self.col_line, fontweight=self.font_weight)
+                        P.text(seg.segcenter, .57, cpnA, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size * 0.6, color=self.col_line, fontweight=self.font_weight)
+                else:
+                    #print("Printing because of different center")
+                    #print("center")
+                    #print(seg.segcenter)
+                    #print(segcenter)
+                    P.text(seg.segcenter, .42, cpnB, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size * 0.6, color=self.col_line, fontweight=self.font_weight)
+                    P.text(seg.segcenter, .57, cpnA, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size * 0.6, color=self.col_line, fontweight=self.font_weight)
 
             # So here we can put in sample name:
             P.ylabel("%s\npurity=%.2f ploidy=%.2f" % (self.data.sample_names[samp],
@@ -1295,7 +1305,7 @@ class BAFPhasingPlot(object):
             self.__draw_segment_boundaries(joint_segments_starts, ax3)
             self.__draw_orig_segment_boundaries(orig_segments_starts, ax3)
             ax3.axhline(0, 0, 1, color = self.col_grey)
-            pvalues = self.results.pvals[segidx,samp]
+            pvalues = self.results.pvals[segidx, samp]
             pvalues_txt = pvalues.astype(str)
 
             pvalues_txt[pvalues >= 0] = 'msai:****'
@@ -1305,11 +1315,11 @@ class BAFPhasingPlot(object):
             pvalues_txt[pvalues > 0.05] = ''
 
             #Draw stars
-            for i,txt in enumerate(pvalues_txt):
+            for i, txt in enumerate(pvalues_txt):
                 P.text(segcenter[i], -50, txt, horizontalalignment='center', verticalalignment='center', fontsize=self.font_size, color=self.col_pvaltext, fontweight='bold')
 
             # Indicate level of AI based on reference phased probes
-            ai_pvalues = self.results.ai_pvals[segidx,samp]
+            ai_pvalues = self.results.ai_pvals[segidx, samp]
             ai_pvalues_txt = ai_pvalues.astype(str)
             ai_pvalues_txt[ai_pvalues >= 0] = 'ai:****'
             ai_pvalues_txt[ai_pvalues >= 0.0001] = 'ai:***'
@@ -1356,14 +1366,14 @@ class BAFPhasingWriter(object):
         """Writes out deleterious SNPS which have been shown to be preserved (in the
         upper bands) of regions with ubiquitous LOH
         """
-        filename=basename + "_ubiq_LOH_preserved_del_SNPs.txt"
+        filename = basename + "_ubiq_LOH_preserved_del_SNPs.txt"
         self.results.ubiq_loh_detrimental_snps.to_csv(os.path.join(outdir, filename), sep=delim, index=True)
 
     def write_chr_ref_sample(self, outdir, filename, delim="\t"):
         """Writes out the reference samused for eacn chromosome"""
         #with open(os.path.join(outdir, basename + "_ubiq_LOH_preserved_del_SNPs.txt"), "w") as fd:
         #self.results.reference.savetxt(os.path.join(outdir + "/band_switching/", filename), sep=delim, index=True)
-        np.savetxt(fname=os.path.join(outdir, filename),X=self.results.reference)
+        np.savetxt(fname=os.path.join(outdir, filename), X=self.results.reference)
 
     def write_segments_FASTA(self, outdir, basename, add_diploid=True):
         """writes the joint segments for use with MEDICC.
