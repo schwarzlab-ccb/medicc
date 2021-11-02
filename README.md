@@ -1,10 +1,13 @@
 # MEDICC - Minimum Event Distance for Intra-tumour Copy number Comparisons #
+*UPDATED version 14/03/2017*
 
-## UPDATED version 14/03/2017
+## This is the old version of MEDICC. We strongly recommend using MEDICC2: https://bitbucket.org/schwarzlab/medicc2 ##
+
+
 
 ## Download: ##
 
-* Clone the MEDICC repository using "git clone https://bitbucket.org/rfs/medicc.git"
+* Clone the MEDICC repository using "git clone https://bitbucket.org/schwarzlab/medicc.git"
 * The FST framework is now part of the main repository, no need to download it separately anymore
 
 ## Other requirements: ##
