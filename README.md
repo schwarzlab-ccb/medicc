@@ -1,7 +1,7 @@
 # MEDICC - Minimum Event Distance for Intra-tumour Copy number Comparisons #
 *UPDATED version 14/03/2017*
 
-## This is the old version of MEDICC. We strongly recommend using MEDICC2: https://bitbucket.org/schwarzlab/medicc2 ##
+## This is the old version of MEDICC. We strongly recommend using MEDICC2: https://github.com/ICCB-Cologne/MEDICC2 ##
 
 
 
